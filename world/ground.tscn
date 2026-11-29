@@ -1,0 +1,23 @@
+[gd_scene format=3 uid="uid://c3l07t6devo8x"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_riosl"]
+size = Vector2(1000, 40)
+
+[node name="Ground" type="StaticBody2D"]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("RectangleShape2D_riosl")
+
+[node name="ColorRect" type="ColorRect" parent="."]
+offset_left = -500.0
+offset_top = -20.0
+offset_right = 500.0
+offset_bottom = 20.0
+color = Color(0.11, 0.1, 0.13, 1)
+
+[node name="Edge" type="ColorRect" parent="."]
+offset_left = -500.0
+offset_top = -20.0
+offset_right = 500.0
+offset_bottom = -18.0
+color = Color(0.24, 0.22, 0.27, 1)

@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="BodyPart" format=3]
+
+[ext_resource type="Script" path="res://player/body_part.gd" id="1_part"]
+
+[resource]
+script = ExtResource("1_part")
+display_name = "Crânio do Rei Caído"
+slot = 2
+description = "Ainda carrega a fúria da coroa. Bate mais forte, mas é frágil."
+damage_bonus = 1
+ribs_bonus = -1
+eye_color = Color(0.78, 0.42, 1, 1)

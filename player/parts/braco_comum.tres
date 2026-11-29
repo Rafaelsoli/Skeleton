@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="BodyPart" format=3]
+
+[ext_resource type="Script" path="res://player/body_part.gd" id="1_part"]
+
+[resource]
+script = ExtResource("1_part")
+display_name = "Braço comum"
+slot = 0
+description = "Um braço. Bate."

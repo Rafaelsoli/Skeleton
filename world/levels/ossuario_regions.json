@@ -1,0 +1,74 @@
+[
+ {
+  "name": "Cemitério",
+  "rect": [
+   1,
+   2,
+   27,
+   31
+  ]
+ },
+ {
+  "name": "Caverna dos Ecos",
+  "rect": [
+   28,
+   2,
+   28,
+   23
+  ]
+ },
+ {
+  "name": "Campo de Treino",
+  "rect": [
+   28,
+   25,
+   18,
+   8
+  ]
+ },
+ {
+  "name": "Fosso dos Espinhos",
+  "rect": [
+   46,
+   25,
+   10,
+   8
+  ]
+ },
+ {
+  "name": "Altar da Mariposa",
+  "rect": [
+   56,
+   2,
+   14,
+   31
+  ]
+ },
+ {
+  "name": "Poço das Vértebras",
+  "rect": [
+   70,
+   2,
+   15,
+   31
+  ]
+ },
+ {
+  "name": "Corredor do Rei",
+  "rect": [
+   85,
+   2,
+   35,
+   8
+  ]
+ },
+ {
+  "name": "Santuário da Foice",
+  "rect": [
+   120,
+   2,
+   29,
+   31
+  ]
+ }
+]

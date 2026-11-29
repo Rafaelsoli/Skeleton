@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/grave.gd" id="1_grave"]
+[ext_resource type="Texture2D" path="res://art/world/grave.png" id="2_tex"]
+
+[node name="Grave" type="Node2D"]
+z_index = -1
+script = ExtResource("1_grave")
+
+[node name="Stone" type="Sprite2D" parent="."]
+texture = ExtResource("2_tex")
+offset = Vector2(0, -16)

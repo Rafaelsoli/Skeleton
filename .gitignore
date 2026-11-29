@@ -1,0 +1,11 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# Python (geradores de arte)
+__pycache__/
+
+# Backups e prévias geradas (não fazem parte do jogo)
+_backup_*/
+art/tools/preview_*.png
+world/levels/ossuario_preview.png

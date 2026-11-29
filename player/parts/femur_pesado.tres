@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="BodyPart" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://player/body_part.gd" id="1_part"]
+[ext_resource type="Texture2D" path="res://art/hud/part_femur.png" id="2_icon"]
+
+[resource]
+script = ExtResource("1_part")
+icon = ExtResource("2_icon")
+display_name = "Fêmur Pesado"
+slot = 0
+description = "Um fêmur grosso de alguma fera. Bate forte, mas é lento."
+damage_bonus = 1
+reach_mult = 1.2
+attack_speed_mult = 0.8
