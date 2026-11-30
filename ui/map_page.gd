@@ -154,6 +154,10 @@ func _draw_map() -> void:
 	for item in get_tree().get_nodes_in_group("map_items"):
 		var cell := Vector2i((item.global_position / float(info.tile)).floor()) - rect.position
 		if cell.x >= 0 and cell.y >= 0 and cell.x < w and cell.y < h and seen[cell.y * w + cell.x] == 1:
+			if item is Coffin:
+				var lit_col := Color(1.0, 0.6, 0.3) if item.lit else Ornament.DIM
+				ci.draw_rect(Rect2(to_map.call(item.global_position) - Vector2(3, 1.5), Vector2(6, 3)), lit_col)
+				continue
 			var gold: bool = item.get("part") != null and item.part.legendary
 			Ornament.diamond(ci, to_map.call(item.global_position), 2.0, Ornament.GOLD if gold else Ornament.BONE, true)
 	if Game.has_player():

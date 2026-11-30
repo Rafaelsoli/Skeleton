@@ -8,6 +8,7 @@ signal fragments_changed(value: int)
 signal part_collected(part: BodyPart)
 signal region_discovered(region_name: String)
 signal rib_gained(new_max: int)   ## costela tirada de uma ossada (a HUD faz festa)
+signal rested(first_time: bool)   ## descansou num caixão (a HUD mostra "jogo salvo")
 
 const CROSS_SEARCH_DISTANCE := 400.0
 const DEATH_SCREEN_DELAY := 1.1   ## tempo vendo a animação de morte antes do escuro
@@ -23,6 +24,13 @@ var deaths := 0
 var explored := {}        ## cena -> PackedByteArray (1 = tile já visto) para o mapa
 var discovered := {}      ## regiões já descobertas (o título só aparece na 1ª vez)
 var current_region := ""
+var bench := ""           ## id do último caixão em que descansou (onde renasce); vazio = túmulo
+var lit_fires := {}       ## fogueiras já acesas (id do caixão -> true)
+
+## Save em disco. Desligado nos testes e no montador de fase (eles não podem mexer no save).
+var save_enabled := true
+var save_path := "user://ossuario_save.json"
+const SAVE_VERSION := 1
 
 var death_screen: DeathScreen
 var _respawning := false
@@ -32,12 +40,20 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	death_screen = DeathScreen.new()
 	add_child(death_screen)
+	var args := OS.get_cmdline_user_args()
+	for a in ["--selftest", "--maptest", "--build-level", "--shots"]:
+		if a in args:
+			save_enabled = false
+	if "--novo-jogo" in args:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 	# começa com as partes comuns, já equipadas
 	for path in ["res://player/parts/cranio_comum.tres", "res://player/parts/coluna_comum.tres",
 			"res://player/parts/braco_comum.tres"]:
 		var part: BodyPart = load(path)
 		owned.append(part)
 		equipped[part.slot] = part
+	if save_enabled:
+		load_game()
 
 
 func register_player(p: Player) -> void:
@@ -72,6 +88,7 @@ func collect_part(part: BodyPart) -> void:
 		return
 	owned.append(part)
 	part_collected.emit(part)
+	save_game()
 
 
 func owned_for_slot(slot: BoneHealth.Bone) -> Array[BodyPart]:
@@ -140,6 +157,7 @@ func player_died(p: Player) -> void:
 	cross = {"position": _cross_position(p), "fragments": lost, "eye_color": p.eye_color()}
 	fragments = 0
 	fragments_changed.emit(fragments)
+	save_game()   # morrer também fica gravado (não dá para "desmorrer" fechando o jogo)
 
 	await get_tree().create_timer(DEATH_SCREEN_DELAY, true, false, true).timeout
 	await death_screen.fade_in(lost)
@@ -160,3 +178,115 @@ func _cross_position(p: Player) -> Vector2:
 		if not hit.is_empty():
 			return hit.position
 	return p.last_safe_position + Vector2(0, 10)
+
+
+# ---------- DESCANSO E SAVE ----------
+
+## Descansou num caixão: vira o ponto de renascer e grava o jogo.
+func rest_at(coffin_id: String) -> void:
+	var first := not lit_fires.has(coffin_id)
+	bench = coffin_id
+	lit_fires[coffin_id] = true
+	save_game()
+	rested.emit(first)
+
+
+func has_save() -> bool:
+	return FileAccess.file_exists(save_path)
+
+
+func save_game() -> bool:
+	if not save_enabled:
+		return false
+	var eq := {}
+	for slot in equipped:
+		eq[str(int(slot))] = equipped[slot].resource_path
+	var picks := {}
+	for id in pickups:
+		picks[id] = pickups[id].resource_path if pickups[id] is BodyPart else null
+	var exp := {}
+	for key in explored:
+		exp[key] = Marshalls.raw_to_base64(explored[key])
+	var cr := {}
+	if has_cross():
+		var pos: Vector2 = cross.position
+		cr = {"x": pos.x, "y": pos.y, "fragments": cross.fragments,
+			"eye": (cross.get("eye_color", Color(0, 0, 0, 0)) as Color).to_html()}
+	var data := {
+		"version": SAVE_VERSION, "fragments": fragments, "extra_ribs": extra_ribs, "deaths": deaths,
+		"owned": owned.map(func(p: BodyPart): return p.resource_path),
+		"equipped": eq, "pickups": picks, "cross": cr, "explored": exp,
+		"discovered": discovered.keys(), "bench": bench, "lit_fires": lit_fires.keys(),
+	}
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
+	if f == null:
+		push_warning("Não deu para salvar em %s" % save_path)
+		return false
+	f.store_string(JSON.stringify(data, "\t"))
+	return true
+
+
+func load_game() -> bool:
+	if not has_save():
+		return false
+	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	if typeof(data) != TYPE_DICTIONARY or int(data.get("version", 0)) != SAVE_VERSION:
+		push_warning("Save inválido ou de outra versão: ignorado")
+		return false
+	fragments = int(data.fragments)
+	extra_ribs = int(data.extra_ribs)
+	deaths = int(data.deaths)
+	owned.clear()
+	for path in data.owned:
+		var part := load(path) as BodyPart
+		if part:
+			owned.append(part)
+	for key in data.equipped:
+		var part := load(data.equipped[key]) as BodyPart
+		if part:
+			equipped[int(key)] = part
+	pickups.clear()
+	for id in data.pickups:
+		var v = data.pickups[id]
+		pickups[id] = load(v) as BodyPart if v is String else null
+	cross = {}
+	var cr: Dictionary = data.cross
+	if not cr.is_empty():
+		cross = {"position": Vector2(cr.x, cr.y), "fragments": int(cr.fragments), "eye_color": Color.html(cr.eye)}
+	explored.clear()
+	for key in data.explored:
+		explored[key] = Marshalls.base64_to_raw(data.explored[key])
+	discovered.clear()
+	for r in data.discovered:
+		discovered[r] = true
+	bench = data.bench
+	lit_fires.clear()
+	for id in data.lit_fires:
+		lit_fires[id] = true
+	return true
+
+
+## Começa do zero (Debug F9 / --novo-jogo).
+func reset_game() -> void:
+	if has_save():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+	var keep := save_enabled
+	save_enabled = false
+	fragments = 0
+	extra_ribs = 0
+	deaths = 0
+	owned.clear()
+	equipped.clear()
+	pickups.clear()
+	cross = {}
+	explored.clear()
+	discovered.clear()
+	bench = ""
+	lit_fires.clear()
+	for path in ["res://player/parts/cranio_comum.tres", "res://player/parts/coluna_comum.tres",
+			"res://player/parts/braco_comum.tres"]:
+		var part: BodyPart = load(path)
+		owned.append(part)
+		equipped[part.slot] = part
+	save_enabled = keep
+

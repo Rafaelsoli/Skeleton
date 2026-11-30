@@ -31,6 +31,8 @@ var _focus := Vector2.ZERO          # ponto que a câmera persegue (antes da zon
 var _strength := 0.0
 var _time := 0.0
 var _duration := 0.0
+var _kick := Vector2.ZERO          # empurrão com mola (aterrissagem pesada afunda a câmera)
+var _kick_vel := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -61,9 +63,18 @@ func shake(strength: float, duration: float) -> void:
 		_time = duration
 
 
+## Dá um "tranco" na câmera que volta com mola (ex.: Vector2(0, 4) ao cair pesado).
+func kick(v: Vector2) -> void:
+	_kick_vel += v * 22.0
+
+
 func _physics_process(delta: float) -> void:
 	if _player == null:
 		return
+	# mola criticamente amortecida do tranco
+	var k_stiff := 260.0
+	_kick_vel += (-_kick * k_stiff - _kick_vel * 2.0 * sqrt(k_stiff)) * delta
+	_kick += _kick_vel * delta
 	var p := _player.global_position
 	var vy := _player.velocity.y
 
@@ -97,9 +108,9 @@ func _physics_process(delta: float) -> void:
 	if _time > 0.0:
 		_time -= delta
 		var k := maxf(_time / _duration, 0.0)
-		offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _strength * k
-	elif offset != Vector2.ZERO:
-		offset = Vector2.ZERO
+		offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _strength * k + _kick.round()
+	else:
+		offset = _kick.round()
 
 
 func _target() -> Vector2:

@@ -17,6 +17,7 @@ const SOUNDS := {
 	&"ui_move": 1, &"ui_equip": 1, &"ui_open": 1, &"ui_close": 1, &"death_sting": 1,
 	&"spell_bone": 1, &"spell_spectral": 1, &"spell_quake": 1, &"rib_take": 1,
 	&"heartbeat": 1, &"ember_ready": 1,
+	&"fire_light": 1, &"coffin_open": 1, &"crow_caw": 1, &"crow_flap": 1, &"bell": 1,
 }
 const VOICES := 16
 const MUSIC_DB := -9.0

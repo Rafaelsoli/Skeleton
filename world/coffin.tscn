@@ -1,0 +1,49 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/coffin.gd" id="1_coffin"]
+[ext_resource type="Texture2D" path="res://art/cemetery/coffin_back.png" id="2_back"]
+[ext_resource type="Texture2D" path="res://art/cemetery/coffin_front.png" id="3_front"]
+[ext_resource type="Texture2D" path="res://art/cemetery/campfire.png" id="4_fire"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_near"]
+size = Vector2(90, 30)
+
+[node name="Caixao" type="Node2D"]
+script = ExtResource("1_coffin")
+
+[node name="Back" type="Sprite2D" parent="."]
+texture = ExtResource("2_back")
+offset = Vector2(0, -14)
+hframes = 2
+
+[node name="Front" type="Sprite2D" parent="."]
+z_index = 3
+texture = ExtResource("3_front")
+offset = Vector2(0, -14)
+
+[node name="Fire" type="Sprite2D" parent="."]
+texture = ExtResource("4_fire")
+offset = Vector2(0, -12)
+hframes = 5
+
+[node name="Area2D" type="Area2D" parent="."]
+collision_layer = 0
+collision_mask = 2
+monitorable = false
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Area2D"]
+position = Vector2(8, -15)
+shape = SubResource("RectangleShape2D_near")
+
+[node name="Prompt" type="Label" parent="."]
+z_index = 4
+offset_left = -60.0
+offset_top = -46.0
+offset_right = 60.0
+offset_bottom = -34.0
+theme_override_colors/font_color = Color(0.91, 0.88, 0.8, 1)
+theme_override_colors/font_outline_color = Color(0.05, 0.04, 0.05, 1)
+theme_override_constants/outline_size = 3
+theme_override_font_sizes/font_size = 9
+text = "[E] descansar"
+horizontal_alignment = 1

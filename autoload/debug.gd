@@ -2,6 +2,7 @@ extends Node
 ## Autoload "Debug": atalhos de teste, só em builds de debug (somem no jogo exportado).
 ##   R  restaura ossos e costelas
 ##   F8 mata o esqueleto (testar a morte e a cruz)
+##   F9 apaga o save e recomeça do túmulo (ou rode com --novo-jogo)
 ##   F  +10 fragmentos
 ## Linha de comando (godot --headless --path . -- <opção>):
 ##   --selftest     teste geral na arena (tests/test_arena.tscn)
@@ -22,6 +23,10 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode == KEY_F9:
+		Game.reset_game()
+		get_tree().reload_current_scene()
 		return
 	if not Game.has_player() or Game.player.is_dead():
 		return

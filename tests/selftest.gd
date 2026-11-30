@@ -251,6 +251,42 @@ func _run() -> void:
 	await _wait(0.2)
 	_check(p.state == Player.State.NORMAL, "ossada vazia não repete a cena")
 
+	# caixão: E -> pula para dentro, cura, acende a fogueira e salva; mexer -> sai
+	Game.save_enabled = true
+	Game.save_path = "user://selftest_save.json"
+	var coffin: Coffin = load("res://world/coffin.tscn").instantiate()
+	coffin.coffin_id = "caixao_teste"
+	coffin.position = Vector2(p.global_position.x + 50, 30)
+	get_tree().current_scene.add_child(coffin)
+	p.global_position.x = coffin.position.x - 40
+	p.velocity = Vector2.ZERO
+	await _wait(0.3)
+	p.bones.ribs = 1
+	p.bones.ribs_changed.emit(1, p.bones.max_ribs)
+	_check(not coffin.lit and coffin.fire.frame == 4, "fogueira começa apagada")
+	await _press("interact")
+	await _wait(2.0)
+	_check(p.state == Player.State.RESTING, "descansa dentro do caixão")
+	_check(p.bones.ribs == p.bones.max_ribs, "descansar cura as costelas (%d)" % p.bones.ribs)
+	_check(coffin.lit and Game.bench == "caixao_teste", "acende a fogueira e vira o ponto de renascer")
+	_check(FileAccess.file_exists(Game.save_path), "descansar salva o jogo")
+	await _wait(1.5)
+	await _press("move_right", 0.1)
+	await _wait(0.6)
+	_check(p.state == Player.State.NORMAL and p.is_on_floor(), "andar tira ele do caixão")
+	# save -> load devolve o estado
+	var frag_before := Game.fragments
+	Game.add_fragments(55)
+	Game.save_game()
+	Game.add_fragments(-Game.fragments)
+	_check(Game.load_game() and Game.fragments == frag_before + 55 and Game.bench == "caixao_teste",
+		"carregar o save devolve fragmentos e o caixão (%d)" % Game.fragments)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Game.save_path))
+	Game.save_enabled = false
+	Game.bench = ""
+	coffin.queue_free()
+	await _wait(0.2)
+
 	# espinhos machucam
 	var spikes := get_tree().current_scene.get_node("Spikes")
 	var ribs_before := p.bones.ribs

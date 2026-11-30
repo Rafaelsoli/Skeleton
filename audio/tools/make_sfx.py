@@ -272,6 +272,32 @@ def sfx():
     d = 0.45   # brasa pronta: brilho curto e quente
     save("ember_ready", mix(bell(392, d, 0.2) * 0.5, lowpass(crackle(d, 40, 1800), 1500) * env(d, 0.01, curve=4) * 0.4), 0.32)
 
+    # --- cemitério / descanso ---
+    d = 1.1    # fogueira acendendo: sopro grave + estalos
+    whoomp = lowpass(bandpass(noise(d), 60, sweep(300, 1400, d)), 1500) * env(d, 0.05, curve=3)
+    save("fire_light", mix(whoomp, at(lowpass(crackle(0.9, 50, 2400), 1900) * 0.5, 0.15), tone(sweep(50, 70, d), d) * env(d, 0.1, curve=3) * 0.5), 0.6)
+    d = 3.0    # crepitar contínuo (o jogo põe em loop): sem ataque/fade para emendar
+    loop = lowpass(crackle(d, 35, 2200), 1700) * 0.6 + lowpass(brown(d), 260) * 0.35
+    edge = int(SR * 0.05)
+    loop[:edge] *= np.linspace(0, 1, edge); loop[-edge:] *= np.linspace(1, 0, edge)
+    save("fire_loop", loop, 0.45)
+    d = 0.6    # tampa do caixão: rangido de madeira
+    creak = bandpass(noise(d), 300, 900) * (0.5 + 0.5 * np.sin(2 * np.pi * sweep(14, 30, d) * 0 + 2 * np.pi * 26 * t(d))) * env(d, 0.05, curve=2)
+    save("coffin_open", mix(lowpass(creak, 1100), at(lowpass(noise(0.08), 500) * env(0.08, 0.002, curve=8), d - 0.1)), 0.45)
+    d = 0.35   # corvo: grasnado rouco
+    caw = bandpass(tone(sweep(620, 420, d), d, "saw"), 400, 1600) * env(d, 0.02, curve=3)
+    save("crow_caw", mix(caw, at(caw * 0.7, 0.4)), 0.4)
+    d = 0.5    # asas batendo
+    flaps = mix(*[at(lowpass(noise(0.07), 700) * env(0.07, 0.005, curve=6), k * 0.09) for k in range(5)])
+    save("crow_flap", flaps, 0.4)
+    d = 3.5    # sino da capela
+    save("bell", mix(bell(196, d, 0.6), bell(392.5, d * 0.8, 0.4) * 0.4, bell(587, d * 0.6, 0.3) * 0.2, tone(98, d) * env(d, 0.01, curve=3) * 0.3), 0.7)
+    d = 6.0    # vento (loop)
+    wind = lowpass(bandpass(noise(d), 120, 700), 800) * (0.55 + 0.45 * np.sin(2 * np.pi * 0.33 * t(d)) ** 2)
+    edge = int(SR * 0.3)
+    wind[:edge] *= np.linspace(0, 1, edge); wind[-edge:] *= np.linspace(1, 0, edge)
+    save("wind_loop", wind, 0.5)
+
 
 # ---------------- música ambiente ----------------
 

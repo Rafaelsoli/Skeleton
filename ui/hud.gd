@@ -94,6 +94,7 @@ func _ready() -> void:
 	Game.fragments_changed.connect(_on_fragments_changed)
 	Game.part_collected.connect(_show_toast)
 	Game.rib_gained.connect(_on_rib_gained)
+	Game.rested.connect(_on_rested)
 	_shown_fragments = Game.fragments
 	fragments_label.text = str(Game.fragments)
 	if Game.has_player():
@@ -408,6 +409,26 @@ func _intro() -> void:
 		rt.tween_interval(0.3 + k * 0.07)
 		rt.tween_property(r, "modulate:a", 1.0, 0.12)
 		k += 1
+
+
+# Descansou num caixão: título na 1ª fogueira, depois só um "jogo salvo" discreto
+func _on_rested(first_time: bool) -> void:
+	_refresh_ember(player.ember if player else 0, false)
+	if first_time:
+		area_title.show_title("Fogueira Acesa", "Aqui você renasce. O jogo foi salvo.")
+		return
+	var l := _label(8, BONE_COLOR)
+	l.text = "jogo salvo"
+	l.add_theme_font_override("font", UIFonts.italic())
+	var screen := get_viewport().get_visible_rect().size
+	l.position = Vector2(screen.x - 70, screen.y - 22)
+	l.modulate.a = 0.0
+	add_child(l)
+	var t := l.create_tween()
+	t.tween_property(l, "modulate:a", 0.9, 0.3)
+	t.tween_interval(1.4)
+	t.tween_property(l, "modulate:a", 0.0, 0.6)
+	t.tween_callback(l.queue_free)
 
 
 # Costela nova tirada de uma ossada: festa na HUD

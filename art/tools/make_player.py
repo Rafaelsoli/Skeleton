@@ -109,18 +109,20 @@ def knight(dx=0, dy=0, head_dx=0, head_dy=0, lean=0, flare=0, cloak_h=7,
            weapon_behind=False, eyes="normal", arm_up=False, hand=None, rib=False, chest_glow=False):
     cv = Canvas(FW, FH)
     cx = CX + dx
-    neck = 16 + dy
+    neck = 15 + dy
     # cachecol (cauda atrás)
     length, sag, wave, phase = scarf
     draw_scarf(cv, cx - 4, neck, length, sag, wave, phase)
-    # pernas
+    # pernas de osso: do quadril (sob o manto) até o pé; o pé fica no chão (y 25) mesmo agachado
     if legs:
+        hip_y = neck + cloak_h
         for xo, lift in legs:
-            lx = cx + xo
-            if lift <= 0:
-                cv.put(lx, 24 + dy, "B")
-            cv.put(lx, 25 + dy - lift, "b")
-            cv.put(lx + 1, 25 + dy - lift, "b")
+            hx = cx + (1 if xo > 0 else -1)
+            fx, fy = cx + xo, 25 - lift
+            if hip_y < fy:
+                cv.line(hx, hip_y, fx, fy - 1, "b" if xo < 0 else "B")
+            cv.put(fx, fy, "B")
+            cv.put(fx + 1, fy, "b")   # pé (aponta para a frente)
     # braço erguido (renascer)
     if arm_up:
         cv.line(cx + 4, neck + 3, cx + 6, neck - 9, "B")
@@ -160,7 +162,7 @@ def knight(dx=0, dy=0, head_dx=0, head_dy=0, lean=0, flare=0, cloak_h=7,
         for ox, oy, c in [(0, 0, "W"), (-1, 0, "f"), (1, 0, "f"), (0, -1, "f"), (0, 1, "f"), (-1, 1, "e"), (1, -1, "e")]:
             cv.put(cx + 1 + ox, neck + 4 + oy, c)
     # crânio
-    cv.blit(head_rows(eyes), cx - 6 + head_dx, 4 + dy + head_dy)
+    cv.blit(head_rows(eyes), cx - 6 + head_dx, 3 + dy + head_dy)
     if weapon is not None and not weapon_behind:
         _draw_arm_weapon(cv, cx + 3, neck + 3, weapon)
     # braço livre (ajoelhar / pegar a costela)
@@ -266,7 +268,7 @@ def streaks(cv, strength):
     """Linhas de velocidade atrás do corpo (dash)."""
     img = cv.image()
     out = Image.new("RGBA", (FW, FH), (0, 0, 0, 0))
-    for y, length, a in [(12, 9, 0.55), (16, 12, 0.75), (20, 10, 0.6), (23, 6, 0.4)]:
+    for y, length, a in [(9, 7, 0.45), (13, 11, 0.7), (17, 9, 0.55)]:   # só no tronco: pernas à mostra
         for k in range(length):
             x = 9 - k
             if 0 <= x < FW:
@@ -277,16 +279,21 @@ def streaks(cv, strength):
 
 
 def run_cycle(n=8):
+    """Passada com peso: contato -> amortece (corpo desce) -> passagem -> impulso (sobe).
+    O crânio chega atrasado um quadro (balança com o passo)."""
+    bobs = [0, 1, 0, -1, 0, 1, 0, -1]
     frames = []
     for i in range(n):
         th = i / n * 2 * math.pi
-        lx = round(-0.5 + 2.6 * math.cos(th))
-        rx = round(-0.5 + 2.6 * math.cos(th + math.pi))
-        ll = 1 if math.sin(th) > 0.35 else 0
-        rl = 1 if math.sin(th + math.pi) > 0.35 else 0
-        bob = -round(abs(math.sin(2 * th)) * 0.8)
-        frames.append(knight(dy=bob, lean=-2, flare=0.6 * math.sin(2 * th),
-                             legs=((lx, ll), (rx, rl)), scarf=(7, 0, 1.0, i * 0.8)))
+        fx = round(3.4 * math.cos(th))          # perna A: frente/trás
+        bx = round(3.4 * math.cos(th + math.pi))
+        la = 2 if math.sin(th) > 0.6 else (1 if math.sin(th) > 0.1 else 0)
+        lb = 2 if math.sin(th + math.pi) > 0.6 else (1 if math.sin(th + math.pi) > 0.1 else 0)
+        dy = bobs[i]
+        head_lag = bobs[i - 1] - dy               # crânio atrasado
+        frames.append(knight(dy=dy, head_dy=head_lag, lean=-2, cloak_h=6,
+                             flare=0.5 + 0.6 * (1 if dy > 0 else 0),
+                             legs=((fx, la), (bx, lb)), scarf=(7, -dy, 1.0, i * 0.8)))
     return frames
 
 
@@ -315,11 +322,11 @@ def build_anims():
                          knight(legs=((-2, 1), (2, 1)), weapon=88, scarf=(6, -3, 0.5, 1.6)),
                          knight(legs=((-2, 1), (2, 1)), weapon=110, scarf=(6, -3, 0.5, 2.4))]),
         # dash: antecipa, explode, desliza e freia
-        ("dash", [knight(dx=-1, dy=1, lean=1, cloak_h=6, legs=((-2, 0), (2, 0)), scarf=(6, 2, 0.5, 0.0)),
-                  streaks(knight(dx=2, lean=-5, flare=1, legs=((-4, 1), (-2, 0)), scarf=(10, 0, 0.3, 0.0)), 1.0),
-                  streaks(knight(dx=2, lean=-4, flare=1, legs=((-3, 1), (-1, 0)), scarf=(10, 0, 0.6, 1.2)), 0.7),
-                  streaks(knight(dx=2, lean=-4, flare=1, legs=((-3, 1), (-1, 0)), scarf=(9, 0, 0.6, 2.2)), 0.35),
-                  knight(dx=0, lean=1, flare=2, legs=((-1, 0), (3, 0)), scarf=(8, -1, 0.8, 3.0))]),
+        ("dash", [knight(dx=-1, dy=1, head_dy=1, lean=1, cloak_h=6, legs=((-2, 0), (2, 0)), scarf=(6, 2, 0.5, 0.0)),
+                  streaks(knight(dx=2, dy=1, lean=-6, cloak_h=5, flare=-1, legs=((-6, 2), (4, 0)), scarf=(11, -1, 0.3, 0.0)), 1.0),
+                  streaks(knight(dx=2, dy=0, lean=-5, cloak_h=5, flare=-1, legs=((5, 2), (-4, 0)), scarf=(11, -1, 0.6, 1.2)), 0.7),
+                  streaks(knight(dx=2, dy=1, lean=-5, cloak_h=5, flare=-1, legs=((-6, 1), (4, 0)), scarf=(10, 0, 0.6, 2.2)), 0.35),
+                  knight(dx=0, dy=1, head_dy=1, lean=2, cloak_h=6, flare=2, legs=((5, 0), (-2, 0)), scarf=(8, -2, 0.8, 3.0))]),
         ("hurt", [knight(dx=-1, lean=2, eyes="hurt", legs=((-3, 0), (3, 0)), scarf=(6, -2, 1.0, 0.0)),
                   knight(dx=-1, lean=2, head_dy=1, eyes="hurt", legs=((-3, 0), (3, 0)), scarf=(6, -2, 1.0, 1.0))]),
         ("death", [knight(dy=1, eyes="hurt", legs=((-3, 0), (3, 0)), scarf=(6, -2, 1.0, 0.0)),
@@ -330,16 +337,15 @@ def build_anims():
                    pile(skull_rot=25, eyes="dark")]),
     ]
 
-    # pulo duplo: encolhe, cambalhota completa com rastro e abre o manto
-    tuck = knight(dy=1, flare=-1, cloak_h=5, legs=((-1, 1), (1, 1)), scarf=(5, 2, 0.4, 0.0))
-    ball = knight(dy=1, flare=-1, cloak_h=5, legs=((-1, 1), (1, 1)), scarf=(4, 1, 0.3, 1.0))
+    # pulo duplo: recolhe os joelhos e CHUTA o ar para baixo (sem cambalhota);
+    # o manto e o cachecol abrem para cima com o impulso
     ANIMS.append(("double_jump", [
-        tuck,
-        spin(ball, 90, True),
-        spin(ball, 180, True),
-        spin(ball, 270, True),
-        knight(flare=4, legs=((-3, 1), (3, 1)), scarf=(8, 4, 1.2, 1.0)),
-        knight(flare=2, legs=((-2, 1), (2, 1)), scarf=(7, 2, 0.8, 2.2)),
+        knight(dy=-1, head_dy=1, cloak_h=5, flare=-1, legs=((-2, 4), (2, 4)), scarf=(6, 3, 0.4, 0.0)),
+        knight(dy=-2, cloak_h=6, flare=-1, legs=((-1, 5), (2, 5)), scarf=(6, 4, 0.4, 0.6)),
+        knight(dy=-3, head_dy=-1, cloak_h=7, flare=4, legs=((-1, 0), (1, 0)), eyes="glow", scarf=(9, 6, 1.0, 1.2)),
+        knight(dy=-3, head_dy=-1, cloak_h=7, flare=3, legs=((-2, 0), (2, 1)), eyes="glow", scarf=(9, 5, 1.0, 1.8)),
+        knight(dy=-2, cloak_h=7, flare=2, legs=((-2, 1), (2, 2)), scarf=(8, 3, 0.8, 2.4)),
+        knight(dy=-1, flare=1, legs=((-2, 1), (2, 1)), scarf=(7, 2, 0.6, 3.0)),
     ]))
 
     _rise_base = knight(arm_up=True)

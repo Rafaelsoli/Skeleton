@@ -3,6 +3,8 @@ extends Area2D
 ## Área que RECEBE dano. O dono (inimigo, boneco, cruz, player) conecta no sinal `hurt`.
 
 signal hurt(hitbox: Hitbox)
+## Qualquer golpe que encostar (mesmo sem dano). Ex.: o sino da capela.
+signal touched(hitbox: Hitbox)
 
 ## false = não toma dano, mas ainda conta como acerto (ex.: espinhos para pogo).
 @export var takes_damage := true
@@ -19,6 +21,7 @@ func _ready() -> void:
 
 ## Chamado pela Hitbox. Devolve true se o dano foi aceito.
 func receive_hit(hitbox: Hitbox) -> bool:
+	touched.emit(hitbox)
 	if not takes_damage or invincible:
 		return false
 	hurt.emit(hitbox)

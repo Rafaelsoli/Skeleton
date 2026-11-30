@@ -18,15 +18,20 @@ signal ember_changed(value: int, maximum: int)   ## brasa (energia das magias)
 
 @export_group("Movimento")
 @export var speed := 160.0
-@export var accel := 1300.0
-@export var friction := 1700.0
+@export var accel := 1100.0               ## arranque no chão (~0,16 s até a velocidade máxima)
+@export var turn_accel := 2600.0           ## virar para o outro lado no chão (derrapa um tiquinho)
+@export var friction := 1300.0             ## parar no chão (escorrega ~1/2 tile)
+@export var air_accel := 1000.0            ## no ar o corpo carrega o embalo
+@export var air_friction := 480.0
+@export var hard_landing := 0.75           ## fração da queda máxima que conta como queda pesada
+@export var landing_lag := 0.11            ## depois de uma queda pesada anda devagar esse tempo
 
 @export_group("Pulo")
-@export var jump_velocity := -540.0
-@export var gravity := 2000.0
-@export var fall_gravity_mult := 1.85
-@export var max_fall_speed := 720.0
-@export var jump_cut := 0.4
+@export var jump_velocity := -600.0
+@export var gravity := 2450.0
+@export var fall_gravity_mult := 1.6
+@export var max_fall_speed := 780.0
+@export var jump_cut := 0.35
 @export var coyote_time := 0.1
 @export var jump_buffer_time := 0.12
 @export var double_jump_mult := 0.9         ## força do pulo no ar (Vértebras de Mariposa)
@@ -46,13 +51,13 @@ signal ember_changed(value: int, maximum: int)   ## brasa (energia das magias)
 @export var attack_move_mult := 1.0         ## 1 = o golpe não segura o movimento
 @export var hitbox_offset := 22.0           ## distância do centro do corpo até o golpe
 @export var hitbox_size := Vector2(28, 28)
-@export var recoil_speed := 140.0           ## empurrão para trás ao acertar de lado
+@export var recoil_speed := 110.0           ## empurrão para trás ao acertar de lado
 @export var pogo_velocity := -480.0         ## impulso ao acertar para baixo
 
 @export_group("Visual")
 @export var sprite_sheet: Texture2D = preload("res://art/player_sheet.png")
 @export var sprite_offset := Vector2(0, 0)  ## alinha os pés do sprite com a colisão
-@export var dash_ghost_interval := 0.035    ## rastro do dash (0 = desliga)
+@export var dash_ghost_interval := 0.055    ## rastro do dash (0 = desliga)
 @export var squash_amount := 0.22           ## "amassa" ao cair (0 = desliga)
 
 @export_group("Magia")
@@ -78,13 +83,14 @@ signal ember_changed(value: int, maximum: int)   ## brasa (energia das magias)
 @export var spine_broken_speed_mult := 0.85
 ## coluna quebrada também desativa o dash
 
-enum State { NORMAL, DASH, HURT, SPAWN, DEAD, SLAM, CUTSCENE }
+enum State { NORMAL, DASH, HURT, SPAWN, DEAD, SLAM, CUTSCENE, RESTING }
 
 # Sprite sheet: quadros de 32x32, uma animação por linha (gerada por art/tools/make_player.py).
 # [nome, linha, quantidade de quadros, fps, repete?]
 const FRAME_SIZE := Vector2i(32, 32)
 const FEET_Y := 10.0   # distância do centro até os pés
-const WINGS := preload("res://art/world/bone_wings.png")
+const WINGS := preload("res://art/fx/double_jump_wings.png")
+const DJ_RING := preload("res://art/fx/double_jump_ring.png")
 const DUST := preload("res://art/world/dust.png")
 const SLASH := preload("res://art/fx/slash.png")
 const HIT_SPARK := preload("res://art/fx/hit_spark.png")
@@ -129,7 +135,10 @@ var hurt_timer := 0.0
 var invincible_timer := 0.0
 var ghost_timer := 0.0
 var land_timer := 0.0     # > 0: segurando a pose de aterrissagem
+var land_lag := 0.0       # > 0: amortecendo uma queda pesada (anda devagar)
 var ember := 0
+var _rest_coffin: Node2D = null
+var _rest_wait := 0.0
 var spell_cd := 0.0
 var cast_timer := 0.0
 
@@ -188,6 +197,7 @@ func _physics_process(delta: float) -> void:
 		State.HURT: _state_hurt(delta)
 		State.SPAWN, State.DEAD, State.CUTSCENE: _state_passive(delta)
 		State.SLAM: _state_slam(delta)
+		State.RESTING: _state_resting(delta)
 
 	var fall_speed := velocity.y
 	var was_on_floor := is_on_floor()
@@ -217,6 +227,8 @@ func _state_normal(delta: float) -> void:
 	var move_mult := attack_move_mult if is_attacking() else 1.0
 	if cast_timer > 0.0:
 		move_mult = 0.35
+	if land_lag > 0.0:
+		move_mult *= 0.35
 	_handle_horizontal(delta, move_mult)
 	_handle_gravity(delta)
 	_handle_jump(delta)
@@ -234,6 +246,9 @@ func _state_normal(delta: float) -> void:
 
 func _state_dash(delta: float) -> void:
 	dash_timer -= delta
+	# no chão, os pés levantam poeira a cada passada
+	if is_on_floor() and int((dash_time - dash_timer) / 0.04) != int((dash_time - dash_timer - delta) / 0.04):
+		_spawn_dust(1)
 	# velocidade cheia e, no finzinho, desacelera suave até a velocidade de corrida
 	var t := 1.0 - clampf(dash_timer / dash_time, 0.0, 1.0)
 	var spd := dash_speed
@@ -266,6 +281,7 @@ func _tick_timers(delta: float) -> void:
 	spell_cd = maxf(spell_cd - delta, 0.0)
 	cast_timer = maxf(cast_timer - delta, 0.0)
 	land_timer = maxf(land_timer - delta, 0.0)
+	land_lag = maxf(land_lag - delta, 0.0)
 	attack_cd = maxf(attack_cd - delta, 0.0)
 	attack_buffer = maxf(attack_buffer - delta, 0.0)
 	# o ataque fica "guardado" mesmo durante o dano/dash e sai assim que der
@@ -493,7 +509,8 @@ func _on_animation_finished() -> void:
 # ---------- DANO ----------
 
 func _is_invulnerable() -> bool:
-	return state in [State.DASH, State.SPAWN, State.DEAD, State.SLAM, State.CUTSCENE] or invincible_timer > 0.0
+	return state in [State.DASH, State.SPAWN, State.DEAD, State.SLAM, State.CUTSCENE, State.RESTING] \
+		or invincible_timer > 0.0
 
 
 func _on_hurt(hitbox: Hitbox) -> void:
@@ -566,13 +583,19 @@ func _set_facing(dir: int) -> void:
 
 func _handle_horizontal(delta: float, mult: float) -> void:
 	var dir := Input.get_axis("move_left", "move_right")
+	var grounded := is_on_floor()
 	if dir != 0.0:
 		# durante o golpe a direção fica travada (o arco não "vira" no meio)
 		if not is_attacking():
 			_set_facing(int(signf(dir)))
-		velocity.x = move_toward(velocity.x, dir * _speed() * mult, accel * delta)
+		var a := accel if grounded else air_accel
+		if grounded and signf(velocity.x) == -signf(dir) and absf(velocity.x) > 40.0:
+			a = turn_accel
+			if absf(velocity.x) > _speed() * 0.7 and land_timer <= 0.0:
+				_spawn_dust(2)   # derrapada
+		velocity.x = move_toward(velocity.x, dir * _speed() * mult, a * delta)
 	else:
-		velocity.x = move_toward(velocity.x, 0.0, friction * delta)
+		velocity.x = move_toward(velocity.x, 0.0, (friction if grounded else air_friction) * delta)
 
 
 func _handle_gravity(delta: float) -> void:
@@ -599,7 +622,9 @@ func _handle_jump(delta: float) -> void:
 		jump_buffer = 0.0
 		coyote_timer = 0.0
 		can_cut_jump = true
-		_squash(0.85, 1.15)
+		_squash(0.88, 1.12)
+		if is_on_floor():
+			_spawn_dust(3)   # empurra o chão
 		Sfx.play(&"jump", -3.0)
 	elif Input.is_action_just_pressed("jump") and coyote_timer <= 0.0 and air_jumps_left > 0 and _max_air_jumps() > 0:
 		_double_jump()
@@ -734,6 +759,102 @@ func _spawn_quake() -> void:
 	HitStop.stop(0.07, 0.15)
 
 
+# ---------- DESCANSO NO CAIXÃO (ponto de salvamento) ----------
+
+## Anda até o caixão, pula para dentro e senta. Cura e salva (Coffin.rest).
+func rest_at(coffin: Coffin) -> void:
+	if state != State.NORMAL or not is_on_floor():
+		return
+	state = State.CUTSCENE
+	_cancel_attack()
+	cast_timer = 0.0
+	attack_buffer = 0.0
+	var stand := coffin.stand_position(global_position.x)
+	var guard := 0
+	while absf(global_position.x - stand.x) > 2.0 and guard < 240:
+		var dir := signf(stand.x - global_position.x)
+		_set_facing(int(dir))
+		velocity.x = dir * 80.0
+		_play(&"run")
+		sprite.speed_scale = 0.7
+		await get_tree().physics_frame
+		guard += 1
+	velocity = Vector2.ZERO
+	sprite.speed_scale = 1.0
+	coffin.open_lid()
+	await get_tree().create_timer(0.3).timeout
+	# pulinho para dentro do caixão
+	_set_facing(1 if coffin.sit_position().x > global_position.x else -1)
+	sprite.play(&"jump")
+	await _hop_to(coffin.sit_position(), 0.32, 14.0)
+	_sit(coffin)
+	Sfx.play(&"land", -6.0)
+	_squash(1.2, 0.8, 0.2)
+	var first: bool = coffin.rest(self)
+	visual.modulate = Color(1.8, 1.5, 1.2)
+	create_tween().tween_property(visual, "modulate", Color.WHITE, 0.6)
+	Sfx.play(&"heal", -2.0, 0.0)
+	_rest_wait = 1.2 if first else 0.5
+
+
+## Renasce sentado dentro do caixão (depois de morrer ou ao abrir o jogo salvo).
+func start_from_coffin(coffin: Coffin) -> void:
+	global_position = coffin.sit_position()
+	reset_physics_interpolation()
+	_sit(coffin)
+	_rest_wait = 1.1
+	camera.snap()
+	coffin.wake()
+
+
+func _sit(coffin: Coffin) -> void:
+	state = State.RESTING
+	_rest_coffin = coffin
+	velocity = Vector2.ZERO
+	_set_facing(1)
+	sprite.speed_scale = 1.0
+	sprite.play(&"kneel")
+	sprite.pause()
+	sprite.frame = 1
+
+
+func _state_resting(delta: float) -> void:
+	velocity = Vector2.ZERO
+	if _rest_wait > 0.0:
+		_rest_wait -= delta
+		return
+	var dir := Input.get_axis("move_left", "move_right")
+	if dir != 0.0 or Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("attack") \
+			or Input.is_action_just_pressed("dash"):
+		_leave_rest(-1 if dir < 0.0 else 1)
+
+
+func _leave_rest(dir: int) -> void:
+	state = State.CUTSCENE
+	var coffin := _rest_coffin as Coffin
+	_rest_coffin = null
+	_set_facing(dir)
+	sprite.play(&"jump")
+	var ground_y: float = (coffin.global_position.y if coffin else global_position.y + 8.0) - FEET_Y
+	var out_x: float = (coffin.global_position.x if coffin else global_position.x) + (54.0 if dir > 0 else -30.0)   # passa da fogueira
+	await _hop_to(Vector2(out_x, ground_y), 0.3, 12.0)
+	velocity = Vector2(dir * 40.0, 0.0)
+	state = State.NORMAL
+	_on_landed(max_fall_speed * 0.4)
+
+
+## Pulo "de cena" em arco até `to` (sem física).
+func _hop_to(to: Vector2, time: float, height: float) -> void:
+	var from := global_position
+	var t := 0.0
+	while t < time:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		var k := minf(t / time, 1.0)
+		global_position = from.lerp(to, k) + Vector2(0, -sin(k * PI) * height)
+	global_position = to
+
+
 # ---------- COSTELA DA OSSADA (cena) ----------
 
 ## Anda até a ossada, ajoelha, quebra uma costela dela e encaixa no próprio peito.
@@ -807,6 +928,7 @@ func take_rib_from(corpse: Node2D) -> void:
 	HitStop.stop(0.12, 0.05)
 	add_rib_upgrade()
 	Game.rib_gained.emit(bones.max_ribs)
+	Game.save_game()
 	await get_tree().create_timer(0.5).timeout
 	sprite.frame = 3
 	await get_tree().create_timer(0.6).timeout
@@ -837,17 +959,21 @@ func _rib_burst() -> void:
 func _on_landed(fall_speed: float) -> void:
 	var k := clampf(fall_speed / max_fall_speed, 0.0, 1.0)
 	if k > 0.3:
-		_squash(1.0 + squash_amount * k, 1.0 - squash_amount * k)
-		_spawn_dust(int(4 + 8 * k))
-		Sfx.play(&"land", lerpf(-12.0, 0.0, k))
+		_squash(1.0 + squash_amount * k * 1.2, 1.0 - squash_amount * k * 1.2, 0.22)
+		_spawn_dust(int(4 + 10 * k))
+		Sfx.play(&"land", lerpf(-10.0, 1.0, k))
+		camera.kick(Vector2(0, 1.0 + 3.0 * k))   # a câmera "afunda" com o peso
 		if state == State.NORMAL and not is_attacking():
-			land_timer = 0.14
+			land_timer = 0.12 + 0.08 * k
 			sprite.speed_scale = 1.0
 			sprite.play(&"land")
+		if k >= hard_landing:
+			land_lag = landing_lag
+			velocity.x *= 0.4
 	else:
-		Sfx.play(&"step", -6.0, 0.12)
+		Sfx.play(&"step", -3.0, 0.12)
 	if k > 0.95:
-		camera.shake(2.0, 0.12)
+		camera.shake(2.5, 0.12)
 
 
 # Estica/amassa o sprite mantendo os pés no chão
@@ -891,8 +1017,8 @@ func _spawn_dust(amount: int) -> void:
 
 # Passos batem com os quadros em que o pé encosta no chão
 func _on_sprite_frame() -> void:
-	if sprite.animation == &"run" and sprite.frame in [1, 4] and is_on_floor():
-		Sfx.play(&"step", -5.0, 0.12)
+	if sprite.animation == &"run" and sprite.frame in [1, 5] and is_on_floor():
+		Sfx.play(&"step", -2.5, 0.12)   # quadros em que o corpo afunda no passo
 
 
 func _on_bone_broken_sfx(bone: BoneHealth.Bone) -> void:
@@ -917,18 +1043,52 @@ func _spawn_fx(node: Node2D, at: Vector2) -> void:
 
 
 # Asas de osso do pulo duplo (a brasa delas tem a cor dos olhos)
+# Pulo duplo: asas de costela batem para baixo (empurram o ar) e um anel de impulso
+# se abre embaixo dos pés; o anel e o brilho seguem a cor dos olhos.
 func _spawn_wings() -> void:
 	var w := Sprite2D.new()
 	w.texture = WINGS
-	w.hframes = 4
+	w.hframes = 6
 	w.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	w.flip_h = facing < 0
+	w.z_index = -1
 	EyeColor.apply(w, eye_color())
 	_spawn_fx(w, global_position + Vector2(0, 2))
 	var t := w.create_tween()
-	t.tween_property(w, "frame", 3, 0.16)
-	t.tween_property(w, "modulate:a", 0.0, 0.2)
-	t.parallel().tween_property(w, "position:y", w.position.y + 6.0, 0.2)
+	t.tween_property(w, "frame", 5, 0.3)
+	t.parallel().tween_property(w, "position:y", w.position.y + 7.0, 0.3).set_ease(Tween.EASE_OUT)
+	t.tween_property(w, "modulate:a", 0.0, 0.12)
 	t.tween_callback(w.queue_free)
+
+	var ring := Sprite2D.new()
+	ring.texture = DJ_RING
+	ring.hframes = 6
+	ring.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	ring.modulate = EyeColor.visible_color(eye_color()).lerp(Color.WHITE, 0.45)
+	_spawn_fx(ring, global_position + Vector2(0, FEET_Y + 1))
+	var rt := ring.create_tween()
+	rt.tween_property(ring, "frame", 5, 0.26)
+	rt.parallel().tween_property(ring, "position:y", ring.position.y + 5.0, 0.26)
+	rt.tween_callback(ring.queue_free)
+
+	# pó de osso caindo do impulso
+	var p := CPUParticles2D.new()
+	p.texture = preload("res://art/world/chip.png")
+	p.one_shot = true
+	p.amount = 7
+	p.lifetime = 0.5
+	p.explosiveness = 1.0
+	p.direction = Vector2.DOWN
+	p.spread = 50.0
+	p.initial_velocity_min = 30.0
+	p.initial_velocity_max = 70.0
+	p.gravity = Vector2(0, 300)
+	p.color = Color(1, 1, 1, 0.8)
+	_spawn_fx(p, global_position + Vector2(0, FEET_Y))
+	p.emitting = true
+	p.finished.connect(p.queue_free)
+	_squash(0.82, 1.2, 0.2)
+	camera.kick(Vector2(0, -1.5))
 
 
 # ---------- SPRITE E ANIMAÇÕES ----------
@@ -983,7 +1143,7 @@ func _play_attack_anim(duration: float) -> void:
 
 func _update_animation(delta: float) -> void:
 	match state:
-		State.DEAD, State.SPAWN, State.CUTSCENE:
+		State.DEAD, State.SPAWN, State.CUTSCENE, State.RESTING:
 			return  # morte / renascer / cenas tocam a própria animação
 		State.SLAM:
 			_play(&"attack_down")
@@ -1028,11 +1188,11 @@ func _spawn_dash_ghost(delta: float) -> void:
 	g.offset = sprite_offset
 	g.scale = visual.scale
 	g.material = sprite.material
-	g.modulate = Color(0.85, 0.35, 0.35, 0.42)
+	g.modulate = Color(0.8, 0.75, 0.9, 0.32)
 	g.z_index = 0
 	_spawn_fx(g, global_position)
 	var t := g.create_tween()
-	t.tween_property(g, "modulate:a", 0.0, 0.26).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	t.tween_property(g, "modulate:a", 0.0, 0.18).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	t.tween_callback(g.queue_free)
 
 

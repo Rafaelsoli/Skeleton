@@ -165,9 +165,62 @@ def spell_fx():
     img.save(os.path.join(OUT, "ember.png"))
 
 
+def double_jump_fx():
+    """Pulo duplo: asas de costela que batem PARA BAIXO (empurram o ar) + anel de impulso.
+    double_jump_wings.png: 6 quadros 56x32 (ombro em (28,14)); double_jump_ring.png: 6 quadros 48x12."""
+    import sys
+    sys.path.insert(0, os.path.dirname(__file__))
+    from pixel import Canvas
+    # (ângulo da costela de cima, abertura entre costelas, tamanho, cor, falhas)
+    frames = [(110, 20, 0.55, "B", 0), (80, 22, 1.0, "B", 0), (40, 22, 1.05, "B", 0),
+              (10, 20, 1.0, "B", 0), (2, 18, 0.95, "b", 2), (-4, 16, 0.85, "b", 3)]
+    wings = Image.new("RGBA", (56 * 6, 32), (0, 0, 0, 0))
+    for f, (top, gap, grow, col, holes) in enumerate(frames):
+        cv = Canvas(56, 32)
+        for side in (-1, 1):
+            for k, ln in enumerate([18, 16, 13, 10]):
+                a = math.radians(top - k * gap)
+                L = ln * grow
+                x0, y0 = 28 + side * 3, 14
+                pts = []
+                for i in range(int(L) + 1):
+                    t = i / max(L, 1)
+                    bend = math.sin(t * math.pi) * 2.0      # costela curvada
+                    x = x0 + side * (math.cos(a) * i + math.sin(a) * bend)
+                    y = y0 - math.sin(a) * i + math.cos(a) * bend
+                    pts.append((x, y))
+                for i, (x, y) in enumerate(pts):
+                    if holes and (i + k) % holes == 0:
+                        continue
+                    cv.put(x, y, col)
+                ex, ey = pts[-1]
+                if not holes:
+                    cv.put(ex + side, ey, col)
+                    if 1 <= f <= 3:
+                        cv.put(ex, ey - 1, "e")   # ponta de brasa (vira a cor dos olhos)
+        if f <= 3:
+            cv.outline()
+        wings.paste(cv.image(), (f * 56, 0))
+    wings.save(os.path.join(OUT, "double_jump_wings.png"))
+
+    ring = Image.new("RGBA", (48 * 6, 12), (0, 0, 0, 0))
+    for f in range(6):
+        rx, ry = 5 + f * 3.6, 1.6 + f * 0.7
+        alpha = [255, 255, 220, 160, 100, 50][f]
+        for k in range(160):
+            a = k / 160 * math.tau
+            x = int(round(24 + math.cos(a) * rx))
+            y = int(round(6 + math.sin(a) * ry))
+            if 0 <= x < 48 and 0 <= y < 12:
+                front = math.sin(a) > 0
+                ring.putpixel((f * 48 + x, y), (255, 248, 236, alpha if front else alpha // 2))
+    ring.save(os.path.join(OUT, "double_jump_ring.png"))
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     spell_fx()
+    double_jump_fx()
     a = slash(48, 22, 6, (255, 252, 240), (238, 230, 212), (176, 162, 136), (255, 250, 235), "slash.png")
     b = slash(64, 30, 9, (255, 242, 255), (184, 112, 255), (120, 28, 72), (210, 160, 255), "slash_scythe.png", seed=3)
     c = hit_spark()
