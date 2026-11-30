@@ -1,11 +1,12 @@
 class_name PauseMenu
 extends Control
-## Menu de pausa em tela cheia, no espírito do Hollow Knight:
-## fundo escuro com vinheta e poeira, faixas ornamentadas em traço fino,
-## abas OSSOS e MAPA (Q/E troca), cursor de colchetes que desliza entre os itens.
-##   Tab -> abre/fecha em OSSOS   ·   M -> abre/fecha no MAPA   ·   Esc fecha
+## Menu de pausa em tela cheia, desenhado com as mesmas peças do mundo:
+## parede de tijolos da catacumba ao fundo, nicho, encaixes de pedra, cantoneiras de osso.
+## Abas OSSOS e MAPA (Q/E troca).  Tab -> OSSOS  ·  M -> MAPA  ·  Esc fecha.
 
-const TABS := ["OSSOS", "MAPA"]
+const TABS := ["Ossos", "Mapa"]
+const BRICKS := preload("res://art/menu/bricks.png")
+const KEYCAP := preload("res://art/menu/keycap.png")
 const RIB := preload("res://art/hud/rib.png")
 const RIB_EMPTY := preload("res://art/hud/rib_empty.png")
 const SHARD := preload("res://art/hud/shard.png")
@@ -15,9 +16,10 @@ var ossos: InventoryPanel
 var mapa: MapPage
 var cursor: SelectionCursor
 var _tab_labels: Array[Label] = []
+var _tab_line: ColorRect
 var _ribs: HBoxContainer
 var _fragments: Label
-var _hint: Label
+var _hints: HBoxContainer
 var _tween: Tween
 var _closing := false
 
@@ -54,16 +56,13 @@ func open(which: int) -> void:
 	visible = true
 	get_tree().paused = true
 	_set_tab(which, false)
-	_refresh_footer()
 	Sfx.play(&"ui_open", 0.0, 0.0)
 	Sfx.duck_music(-6.0, 0.3)
 	if _tween:
 		_tween.kill()
 	modulate.a = 0.0
-	position.y = 6
-	_tween = create_tween().set_parallel(true)
-	_tween.tween_property(self, "modulate:a", 1.0, 0.22)
-	_tween.tween_property(self, "position:y", 0.0, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_tween = create_tween()
+	_tween.tween_property(self, "modulate:a", 1.0, 0.2).set_ease(Tween.EASE_OUT)
 
 
 func close() -> void:
@@ -94,7 +93,10 @@ func _set_tab(which: int, with_sound: bool) -> void:
 	ossos.visible = tab == 0
 	mapa.visible = tab == 1
 	for i in _tab_labels.size():
-		_tab_labels[i].add_theme_color_override("font_color", Ornament.BONE if i == tab else Color(Ornament.DIM, 0.7))
+		_tab_labels[i].add_theme_color_override("font_color", Ornament.BONE if i == tab else Color(Ornament.DIM, 0.75))
+	var active := _tab_labels[tab]
+	_tab_line.position = Vector2(active.position.x, active.position.y + 15)
+	_tab_line.size.x = UIFonts.title(1).get_string_size(active.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 	if tab == 0:
 		ossos.on_shown()
 		cursor.visible = true
@@ -109,8 +111,8 @@ func _set_tab(which: int, with_sound: bool) -> void:
 		mapa.refresh()
 	if with_sound:
 		Sfx.play(&"ui_move", -2.0, 0.0)
-	_refresh_footer()
-	queue_redraw()
+	_refresh_top()
+	_refresh_hints()
 
 
 func _on_focus_changed(c: Control) -> void:
@@ -121,42 +123,45 @@ func _on_focus_changed(c: Control) -> void:
 # ---------- CONSTRUÇÃO ----------
 
 func _build() -> void:
-	var dim := ColorRect.new()
-	dim.color = Color(0.015, 0.012, 0.022, 0.93)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(dim)
+	var bg := TextureRect.new()
+	bg.texture = BRICKS
+	bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	bg.stretch_mode = TextureRect.STRETCH_TILE
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.modulate = Color(0.5, 0.46, 0.56)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bg)
 
+	# escurece: bem nas bordas, menos no meio
 	var vt := GradientTexture2D.new()
 	vt.fill = GradientTexture2D.FILL_RADIAL
-	vt.fill_from = Vector2(0.5, 0.5)
-	vt.fill_to = Vector2(1.0, 1.0)
+	vt.fill_from = Vector2(0.5, 0.45)
+	vt.fill_to = Vector2(1.05, 1.05)
 	var vg := Gradient.new()
-	vg.set_color(0, Color(0.12, 0.1, 0.16, 0.5))
-	vg.set_color(1, Color(0, 0, 0, 0.0))
+	vg.set_color(0, Color(0.02, 0.015, 0.03, 0.72))
+	vg.set_color(1, Color(0.0, 0.0, 0.0, 0.97))
 	vt.gradient = vg
-	var glow := TextureRect.new()
-	glow.texture = vt
-	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	glow.set_anchors_preset(Control.PRESET_FULL_RECT)
-	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(glow)
+	var shade := TextureRect.new()
+	shade.texture = vt
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shade)
 
 	var motes := CPUParticles2D.new()
-	motes.amount = 26
-	motes.lifetime = 9.0
-	motes.preprocess = 9.0
+	motes.amount = 18
+	motes.lifetime = 10.0
+	motes.preprocess = 10.0
 	motes.position = Vector2(240, 280)
 	motes.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
 	motes.emission_rect_extents = Vector2(250, 10)
 	motes.direction = Vector2.UP
-	motes.spread = 12.0
+	motes.spread = 14.0
 	motes.gravity = Vector2.ZERO
-	motes.initial_velocity_min = 10.0
-	motes.initial_velocity_max = 26.0
-	motes.scale_amount_min = 0.6
-	motes.scale_amount_max = 1.4
-	motes.color = Color(0.9, 0.86, 0.8, 0.22)
+	motes.initial_velocity_min = 8.0
+	motes.initial_velocity_max = 20.0
+	motes.color = Color(0.9, 0.86, 0.8, 0.18)
 	add_child(motes)
 
 	ossos = InventoryPanel.new()
@@ -164,43 +169,76 @@ func _build() -> void:
 	mapa = MapPage.new()
 	add_child(mapa)
 
+	# abas no canto, com as teclas desenhadas
+	var x := 24.0
+	add_child(_keycap("Q", Vector2(x, 10)))
+	x += 20
 	for i in TABS.size():
-		var l := UIFonts.label(UIFonts.title(4), 10, Ornament.DIM, HORIZONTAL_ALIGNMENT_CENTER)
+		var l := UIFonts.label(UIFonts.title(1), 11, Ornament.DIM)
 		l.text = TABS[i]
-		l.position = Vector2(150 + i * 120, 7)
-		l.size.x = 60
+		l.position = Vector2(x, 8)
 		add_child(l)
 		_tab_labels.append(l)
-	for k in [["Q", 118.0], ["E", 362.0]]:
-		var l := UIFonts.label(UIFonts.title(), 7, Color(Ornament.DIM, 0.8), HORIZONTAL_ALIGNMENT_CENTER)
-		l.text = k[0]
-		l.position = Vector2(k[1] - 5, 10)
-		l.size.x = 10
-		add_child(l)
+		x += UIFonts.title(1).get_string_size(TABS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 16
+	add_child(_keycap("E", Vector2(x - 4, 10)))
+	_tab_line = ColorRect.new()
+	_tab_line.color = Color(Ornament.BONE, 0.8)
+	_tab_line.size = Vector2(10, 1)
+	_tab_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_tab_line)
+	var rule := ColorRect.new()
+	rule.color = Color(Ornament.BONE, 0.12)
+	rule.position = Vector2(22, 27)
+	rule.size = Vector2(436, 1)
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(rule)
 
+	# costelas e fragmentos no canto de cima
 	_ribs = HBoxContainer.new()
 	_ribs.add_theme_constant_override("separation", 0)
-	_ribs.position = Vector2(30, 251)
+	_ribs.position = Vector2(360, 8)
 	_ribs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_ribs)
 	var shard := TextureRect.new()
 	shard.texture = SHARD
 	shard.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	shard.position = Vector2(104, 254)
+	shard.position = Vector2(424, 11)
 	add_child(shard)
 	_fragments = UIFonts.label(UIFonts.title(), 9, Ornament.BONE)
-	_fragments.position = Vector2(116, 251)
+	_fragments.position = Vector2(435, 8)
 	add_child(_fragments)
-	_hint = UIFonts.label(UIFonts.italic(), 8, Color(Ornament.DIM, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
-	_hint.position = Vector2(250, 252)
-	_hint.size.x = 200
-	add_child(_hint)
+
+	_hints = HBoxContainer.new()
+	_hints.add_theme_constant_override("separation", 5)
+	_hints.position = Vector2(24, 252)
+	_hints.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_hints)
 
 	cursor = SelectionCursor.new()
 	add_child(cursor)
 
 
-func _refresh_footer() -> void:
+# Teclinha desenhada com a letra por cima
+func _keycap(text: String, pos: Vector2) -> Control:
+	var cap := NinePatchRect.new()
+	cap.texture = KEYCAP
+	cap.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	for side in ["left", "top", "right", "bottom"]:
+		cap.set("patch_margin_" + side, 4)
+	var l := UIFonts.label(UIFonts.title(), 7, Ornament.BONE, HORIZONTAL_ALIGNMENT_CENTER)
+	l.text = text
+	var w := maxf(14.0, UIFonts.title().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x + 8)
+	cap.custom_minimum_size = Vector2(w, 13)
+	cap.size = cap.custom_minimum_size
+	cap.position = pos
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.size = Vector2(w, 13)
+	l.position = Vector2(0, 1)
+	cap.add_child(l)
+	return cap
+
+
+func _refresh_top() -> void:
 	for c in _ribs.get_children():
 		_ribs.remove_child(c)
 		c.queue_free()
@@ -211,20 +249,17 @@ func _refresh_footer() -> void:
 			t.texture = RIB if i < b.ribs else RIB_EMPTY
 			t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			_ribs.add_child(t)
+		_ribs.position.x = 416 - b.max_ribs * 9
 	_fragments.text = str(Game.fragments)
-	_hint.text = "setas  escolher   ·   J  equipar   ·   Q E  abas   ·   Tab  fechar" if tab == 0 \
-		else "Q E  abas   ·   M  fechar"
 
 
-func _draw() -> void:
-	var c := Ornament.BONE
-	Ornament.band(self, 26, 20, 460, c, 1.0)
-	Ornament.band(self, 244, 20, 460, c, -1.0)
-	Ornament.corner(self, Vector2(8, 8), 1, 1, Color(c, 0.6))
-	Ornament.corner(self, Vector2(472, 8), -1, 1, Color(c, 0.6))
-	Ornament.corner(self, Vector2(8, 262), 1, -1, Color(c, 0.6))
-	Ornament.corner(self, Vector2(472, 262), -1, -1, Color(c, 0.6))
-	# losango sob a aba ativa e caixinhas das teclas Q/E
-	Ornament.diamond(self, Vector2(180 + tab * 120, 22), 1.8, c, true)
-	for x in [118.0, 362.0]:
-		Ornament.diamond(self, Vector2(x, 14), 6.0, Color(c, 0.45))
+func _refresh_hints() -> void:
+	for c in _hints.get_children():
+		_hints.remove_child(c)
+		c.queue_free()
+	var pairs := [["←→", "escolher"], ["J", "equipar"], ["Tab", "fechar"]] if tab == 0 else [["M", "fechar"]]
+	for p in pairs:
+		_hints.add_child(_keycap(p[0], Vector2.ZERO))
+		var l := UIFonts.label(UIFonts.body(), 9, Color(Ornament.DIM, 0.95))
+		l.text = p[1] + "   "
+		_hints.add_child(l)

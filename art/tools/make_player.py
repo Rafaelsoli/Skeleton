@@ -6,7 +6,7 @@ Pés terminam na linha 25 (borda inferior em y=26 -> +10 do centro do quadro).
 
 Uso:  python art/tools/make_player.py
 A ordem das linhas precisa bater com ANIMS em player/player.gd
-(idle, run, jump, fall, attack_side, attack_up, attack_down, dash, hurt, death, double_jump, rise).
+(idle, run, jump, fall, attack_side, attack_up, attack_down, dash, hurt, death, double_jump, rise, apex, land).
 """
 import math
 import os
@@ -247,16 +247,46 @@ def spin(base, deg, trail):
     return ImgFrame(out)
 
 
+def streaks(cv, strength):
+    """Linhas de velocidade atrás do corpo (dash)."""
+    img = cv.image()
+    out = Image.new("RGBA", (FW, FH), (0, 0, 0, 0))
+    for y, length, a in [(12, 9, 0.55), (16, 12, 0.75), (20, 10, 0.6), (23, 6, 0.4)]:
+        for k in range(length):
+            x = 9 - k
+            if 0 <= x < FW:
+                alpha = int(255 * a * strength * (1 - k / length))
+                out.putpixel((x, y), (232, 224, 204, alpha))
+    out.alpha_composite(img)
+    return ImgFrame(out)
+
+
+def run_cycle(n=8):
+    frames = []
+    for i in range(n):
+        th = i / n * 2 * math.pi
+        lx = round(-0.5 + 2.6 * math.cos(th))
+        rx = round(-0.5 + 2.6 * math.cos(th + math.pi))
+        ll = 1 if math.sin(th) > 0.35 else 0
+        rl = 1 if math.sin(th + math.pi) > 0.35 else 0
+        bob = -round(abs(math.sin(2 * th)) * 0.8)
+        frames.append(knight(dy=bob, lean=-2, flare=0.6 * math.sin(2 * th),
+                             legs=((lx, ll), (rx, rl)), scarf=(7, 0, 1.0, i * 0.8)))
+    return frames
+
+
 def build_anims():
     ANIMS = [
-        ("idle", [knight(head_dy=hd, scarf=(6, 3, 0.6, ph), eyes=ey)
-                  for hd, ph, ey in [(0, 0.0, "normal"), (0, 0.8, "normal"), (1, 1.6, "normal"), (1, 2.4, "blink")]]),
-        ("run", [knight(dy=bob, lean=-2, legs=lg, scarf=(7, 0, 1.0, i * 1.1))
-                 for i, (bob, lg) in enumerate(zip([0, -1, 0, 0, -1, 0], RUN_LEGS))]),
-        ("jump", [knight(legs=((-2, 1), (2, 1)), cloak_h=6, scarf=(6, 4, 0.5, 0.0)),
-                  knight(legs=((-1, 1), (1, 1)), cloak_h=6, scarf=(6, 3, 0.5, 1.0))]),
-        ("fall", [knight(flare=2, legs=((-3, 0), (3, 0)), scarf=(6, -3, 0.6, 0.0)),
-                  knight(flare=2, legs=((-3, 0), (3, 0)), scarf=(6, -4, 0.6, 1.4))]),
+        # respiração lenta: o crânio desce 1 px no meio e o manto abre um pouquinho
+        ("idle", [knight(head_dy=hd, flare=fl, scarf=(6, 3, 0.6, ph))
+                  for hd, fl, ph in [(0, 0.0, 0.0), (0, 0.3, 0.7), (1, 0.6, 1.4), (1, 0.6, 2.1),
+                                     (1, 0.3, 2.8), (0, 0.0, 3.5)]]),
+        ("run", run_cycle(8)),
+        ("jump", [knight(legs=((-2, 0), (2, 0)), flare=-1, scarf=(6, 5, 0.4, 0.0)),
+                  knight(legs=((-2, 1), (2, 1)), cloak_h=6, scarf=(6, 4, 0.5, 0.8)),
+                  knight(legs=((-1, 1), (1, 1)), cloak_h=6, scarf=(6, 3, 0.5, 1.6))]),
+        ("fall", [knight(flare=f, legs=((-3, 0), (3, 0)), scarf=(6, sg, 0.6, ph))
+                  for f, sg, ph in [(2, -3, 0.0), (2.6, -4, 1.0), (2.2, -4, 2.0)]]),
         ("attack_side", [knight(dx=-1, lean=1, weapon=-135, weapon_behind=True, scarf=(6, 2, 0.5, 0.0)),
                          knight(dx=1, lean=-2, weapon=-25, scarf=(7, 0, 0.6, 0.8)),
                          knight(dx=1, lean=-2, weapon=15, scarf=(7, 0, 0.6, 1.6)),
@@ -269,8 +299,12 @@ def build_anims():
                          knight(legs=((-2, 1), (2, 1)), weapon=40, scarf=(6, -2, 0.5, 0.8)),
                          knight(legs=((-2, 1), (2, 1)), weapon=88, scarf=(6, -3, 0.5, 1.6)),
                          knight(legs=((-2, 1), (2, 1)), weapon=110, scarf=(6, -3, 0.5, 2.4))]),
-        ("dash", [knight(dx=2, lean=-4, flare=1, legs=((-3, 1), (-1, 0)), scarf=(9, 0, 0.5, 0.0)),
-                  knight(dx=2, lean=-4, flare=1, legs=((-3, 1), (-1, 0)), scarf=(9, 0, 0.5, 1.5))]),
+        # dash: antecipa, explode, desliza e freia
+        ("dash", [knight(dx=-1, dy=1, lean=1, cloak_h=6, legs=((-2, 0), (2, 0)), scarf=(6, 2, 0.5, 0.0)),
+                  streaks(knight(dx=2, lean=-5, flare=1, legs=((-4, 1), (-2, 0)), scarf=(10, 0, 0.3, 0.0)), 1.0),
+                  streaks(knight(dx=2, lean=-4, flare=1, legs=((-3, 1), (-1, 0)), scarf=(10, 0, 0.6, 1.2)), 0.7),
+                  streaks(knight(dx=2, lean=-4, flare=1, legs=((-3, 1), (-1, 0)), scarf=(9, 0, 0.6, 2.2)), 0.35),
+                  knight(dx=0, lean=1, flare=2, legs=((-1, 0), (3, 0)), scarf=(8, -1, 0.8, 3.0))]),
         ("hurt", [knight(dx=-1, lean=2, eyes="hurt", legs=((-3, 0), (3, 0)), scarf=(6, -2, 1.0, 0.0)),
                   knight(dx=-1, lean=2, head_dy=1, eyes="hurt", legs=((-3, 0), (3, 0)), scarf=(6, -2, 1.0, 1.0))]),
         ("death", [knight(dy=1, eyes="hurt", legs=((-3, 0), (3, 0)), scarf=(6, -2, 1.0, 0.0)),
@@ -305,6 +339,12 @@ def build_anims():
         risen(knight(flare=1, dy=1, legs=((-3, 0), (3, 0))), 0, 7, 3),
         risen(_idle, 0, 8, 1),
     ]))
+
+    # ápice do pulo (flutua um instante) e aterrissagem (amortece)
+    ANIMS.append(("apex", [knight(flare=1, legs=((-2, 1), (2, 1)), scarf=(7, 0, 0.6, 0.5)),
+                           knight(flare=1.6, legs=((-2, 0), (2, 1)), scarf=(7, -1, 0.6, 1.5))]))
+    ANIMS.append(("land", [knight(dy=1, head_dy=1, cloak_h=6, flare=3, legs=((-3, 0), (3, 0)), scarf=(6, 4, 0.4, 0.0)),
+                           knight(flare=1, legs=((-2, 0), (2, 0)), scarf=(6, 3, 0.5, 0.8))]))
 
 
     return ANIMS

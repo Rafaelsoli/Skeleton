@@ -4,7 +4,7 @@ extends Control
 ## paredes em traço fino, nomes das regiões e marcadores:
 ##   você (pulsando, na cor dos olhos) · túmulo (cruz) · sua cruz da morte (X vermelho) · ossos não pegos (losango)
 
-const AREA := Rect2(26, 46, 428, 168)
+const AREA := Rect2(30, 58, 420, 164)
 const FILL := Color(0.15, 0.14, 0.19, 0.95)
 const WALL := Color(0.86, 0.82, 0.74, 0.9)
 const SCALE := 4.0   ## pixels (da resolução base) por tile
@@ -22,6 +22,15 @@ func _ready() -> void:
 	_view.clip_contents = true
 	_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_view.draw.connect(_draw_map)
+	var frame := NinePatchRect.new()   # placa de pedra em volta do mapa
+	frame.texture = preload("res://art/menu/plaque.png")
+	frame.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	for side in ["left", "top", "right", "bottom"]:
+		frame.set("patch_margin_" + side, 6)
+	frame.position = AREA.position - Vector2(8, 8)
+	frame.size = AREA.size + Vector2(16, 16)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(frame)
 	add_child(_view)
 
 
@@ -42,21 +51,25 @@ func _level() -> Node:
 
 
 func _draw() -> void:
-	# título e legenda ficam fora do recorte do mapa
 	var level := _level()
 	var here: String = Game.current_region
-	_text(here.to_upper() if here != "" else "OSSUÁRIO", Vector2(240, 40), 9, Ornament.BONE, UIFonts.title(3), self)
-	var ly := 228.0
-	_cross_icon(self, Vector2(150, ly))
-	_text("túmulo", Vector2(172, ly + 3), 8, Ornament.DIM, UIFonts.italic(), self)
-	_death_icon(self, Vector2(210, ly))
-	_text("sua cruz", Vector2(234, ly + 3), 8, Ornament.DIM, UIFonts.italic(), self)
-	Ornament.diamond(self, Vector2(272, ly), 1.8, Ornament.BONE, true)
-	_text("osso", Vector2(288, ly + 3), 8, Ornament.DIM, UIFonts.italic(), self)
-	draw_circle(Vector2(318, ly), 2.2, Ornament.BONE)
-	_text("você", Vector2(334, ly + 3), 8, Ornament.DIM, UIFonts.italic(), self)
+	_left_text(here if here != "" else "Ossuário", Vector2(AREA.position.x - 4, AREA.position.y - 16), 10, Ornament.BONE, UIFonts.title(1), self)
+	var lx := AREA.position.x + 6.0
+	var ly := AREA.end.y + 19.0
+	_cross_icon(self, Vector2(lx, ly))
+	_left_text("túmulo", Vector2(lx + 8, ly + 3), 9, Ornament.DIM, UIFonts.body(), self)
+	_death_icon(self, Vector2(lx + 58, ly))
+	_left_text("sua cruz", Vector2(lx + 66, ly + 3), 9, Ornament.DIM, UIFonts.body(), self)
+	Ornament.diamond(self, Vector2(lx + 120, ly), 1.8, Ornament.BONE, true)
+	_left_text("osso", Vector2(lx + 127, ly + 3), 9, Ornament.DIM, UIFonts.body(), self)
+	draw_circle(Vector2(lx + 164, ly), 2.2, Ornament.BONE)
+	_left_text("você", Vector2(lx + 171, ly + 3), 9, Ornament.DIM, UIFonts.body(), self)
 	if level == null:
 		_text("Nada mapeado aqui.", AREA.get_center(), 10, Ornament.DIM, UIFonts.italic(), self)
+
+
+func _left_text(txt: String, pos: Vector2, size: int, color: Color, font: Font, ci: CanvasItem) -> void:
+	ci.draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 
 # O mapa em si é desenhado num filho que recorta (o mapa pode ser maior que a área e rola até você)

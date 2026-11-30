@@ -29,6 +29,7 @@ func _ready() -> void:
 		grave.play_rise()
 	if player and camera_bounds:
 		_apply_camera_limits(player.camera)
+		player.camera.snap()
 	if player and ambient_motes:
 		_add_motes(player.camera)
 

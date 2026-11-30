@@ -34,6 +34,7 @@ signal died
 @export var dash_speed := 440.0
 @export var dash_time := 0.16
 @export var dash_cooldown := 0.45
+@export var dash_ease_out := 0.35          ## parte final do dash que desacelera suave (0 = para seco)
 
 @export_group("Ataque")
 @export var attack_time := 0.24             ## duração do golpe (animação)
@@ -50,7 +51,7 @@ signal died
 @export_group("Visual")
 @export var sprite_sheet: Texture2D = preload("res://art/player_sheet.png")
 @export var sprite_offset := Vector2(0, 0)  ## alinha os pés do sprite com a colisão
-@export var dash_ghost_interval := 0.03     ## rastro do dash (0 = desliga)
+@export var dash_ghost_interval := 0.035    ## rastro do dash (0 = desliga)
 @export var squash_amount := 0.22           ## "amassa" ao cair (0 = desliga)
 
 @export_group("Vitalidade")
@@ -80,18 +81,20 @@ const SLASH := preload("res://art/fx/slash.png")
 const HIT_SPARK := preload("res://art/fx/hit_spark.png")
 const FX_FRAMES := 4
 const ANIMS := [
-	[&"idle", 0, 4, 5.0, true],
-	[&"run", 1, 6, 12.0, true],
-	[&"jump", 2, 2, 10.0, false],
-	[&"fall", 3, 2, 8.0, true],
+	[&"idle", 0, 6, 6.0, true],
+	[&"run", 1, 8, 14.0, true],
+	[&"jump", 2, 3, 12.0, false],
+	[&"fall", 3, 3, 8.0, true],
 	[&"attack_side", 4, 4, 16.0, false],
 	[&"attack_up", 5, 4, 16.0, false],
 	[&"attack_down", 6, 4, 16.0, false],
-	[&"dash", 7, 2, 14.0, true],
+	[&"dash", 7, 5, 30.0, false],
 	[&"hurt", 8, 2, 10.0, false],
 	[&"death", 9, 6, 9.0, false],
 	[&"double_jump", 10, 6, 20.0, false],
 	[&"rise", 11, 8, 9.0, false],
+	[&"apex", 12, 2, 8.0, false],
+	[&"land", 13, 2, 14.0, false],
 ]
 
 var state: State = State.NORMAL
@@ -113,6 +116,7 @@ var attack_dir := Vector2.RIGHT
 var hurt_timer := 0.0
 var invincible_timer := 0.0
 var ghost_timer := 0.0
+var land_timer := 0.0     # > 0: segurando a pose de aterrissagem
 
 var bones := BoneHealth.new()
 var loadout := BodyLoadout.new()
@@ -209,9 +213,16 @@ func _state_normal(delta: float) -> void:
 
 func _state_dash(delta: float) -> void:
 	dash_timer -= delta
-	velocity = Vector2(facing * dash_speed, 0.0)
+	# velocidade cheia e, no finzinho, desacelera suave até a velocidade de corrida
+	var t := 1.0 - clampf(dash_timer / dash_time, 0.0, 1.0)
+	var spd := dash_speed
+	if dash_ease_out > 0.0 and t > 1.0 - dash_ease_out:
+		var k := (t - (1.0 - dash_ease_out)) / dash_ease_out
+		spd = lerpf(dash_speed, _speed(), 1.0 - pow(1.0 - k, 3.0))
+	velocity = Vector2(facing * spd, 0.0)
 	if dash_timer <= 0.0:
-		velocity.x = facing * _speed()
+		var dir := Input.get_axis("move_left", "move_right")
+		velocity.x = dir * _speed() if dir != 0.0 else facing * _speed() * 0.5
 		state = State.NORMAL
 
 
@@ -231,6 +242,7 @@ func _state_passive(delta: float) -> void:
 
 func _tick_timers(delta: float) -> void:
 	dash_cd = maxf(dash_cd - delta, 0.0)
+	land_timer = maxf(land_timer - delta, 0.0)
 	attack_cd = maxf(attack_cd - delta, 0.0)
 	attack_buffer = maxf(attack_buffer - delta, 0.0)
 	# o ataque fica "guardado" mesmo durante o dano/dash e sai assim que der
@@ -352,9 +364,19 @@ func _start_dash() -> void:
 	Sfx.play(&"dash", -2.0)
 	dash_timer = dash_time
 	dash_cd = dash_cooldown
+	ghost_timer = 0.0
+	land_timer = 0.0
 	if not is_on_floor():
 		air_dash_available = false
+	else:
+		_spawn_dust(6)
 	can_cut_jump = false
+	_squash(1.22, 0.86, 0.22)
+	# a animação dura exatamente o dash (antecipa, explode, desliza, freia)
+	var length := sprite.sprite_frames.get_frame_count(&"dash") / sprite.sprite_frames.get_animation_speed(&"dash")
+	sprite.play(&"dash")
+	sprite.frame = 0
+	sprite.speed_scale = length / maxf(dash_time, 0.01)
 
 
 func _get_attack_dir() -> Vector2:
@@ -422,8 +444,7 @@ func start_rise() -> void:
 	_set_facing(1)
 	sprite.play(&"rise")
 	reset_physics_interpolation()   # teleportou: não "deslizar" até o túmulo
-	await get_tree().process_frame
-	camera.reset_smoothing()
+	camera.snap()
 
 
 func _on_died() -> void:
@@ -585,6 +606,10 @@ func _on_landed(fall_speed: float) -> void:
 		_squash(1.0 + squash_amount * k, 1.0 - squash_amount * k)
 		_spawn_dust(int(4 + 8 * k))
 		Sfx.play(&"land", lerpf(-12.0, 0.0, k))
+		if state == State.NORMAL and not is_attacking():
+			land_timer = 0.14
+			sprite.speed_scale = 1.0
+			sprite.play(&"land")
 	else:
 		Sfx.play(&"step", -6.0, 0.12)
 	if k > 0.95:
@@ -729,17 +754,28 @@ func _update_animation(delta: float) -> void:
 		State.HURT:
 			_play(&"hurt")
 		State.DASH:
-			_play(&"dash")
-			_spawn_dash_ghost(delta)
+			_spawn_dash_ghost(delta)   # a animação foi iniciada em _start_dash
 		State.NORMAL:
 			if is_attacking():
 				return  # já foi iniciada em _start_attack
 			if is_on_floor():
-				_play(&"run" if absf(velocity.x) > 15.0 else &"idle")
+				var running := absf(velocity.x) > 15.0
+				if land_timer > 0.0 and not running:
+					return  # termina de amortecer a queda
+				if running:
+					_play(&"run")
+					# passada acompanha a velocidade real (acelerando = passos mais curtos)
+					sprite.speed_scale = clampf(absf(velocity.x) / maxf(_speed(), 1.0), 0.55, 1.15)
+				else:
+					_play(&"idle")
 			elif sprite.animation == &"double_jump" and sprite.is_playing():
 				return  # deixa a cambalhota terminar
+			elif velocity.y < -70.0:
+				_play(&"jump")
+			elif velocity.y < 90.0:
+				_play(&"apex")   # flutua um instante no topo do pulo
 			else:
-				_play(&"jump" if velocity.y < 0.0 else &"fall")
+				_play(&"fall")
 
 
 # Rastro do dash: cópias do quadro atual que somem
@@ -756,11 +792,11 @@ func _spawn_dash_ghost(delta: float) -> void:
 	g.offset = sprite_offset
 	g.scale = visual.scale
 	g.material = sprite.material
-	g.modulate = Color(0.75, 0.2, 0.2, 0.6)
+	g.modulate = Color(0.85, 0.35, 0.35, 0.42)
 	g.z_index = 0
 	_spawn_fx(g, global_position)
 	var t := g.create_tween()
-	t.tween_property(g, "modulate:a", 0.0, 0.2)
+	t.tween_property(g, "modulate:a", 0.0, 0.26).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	t.tween_callback(g.queue_free)
 
 
