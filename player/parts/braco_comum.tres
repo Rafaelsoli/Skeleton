@@ -7,3 +7,6 @@ script = ExtResource("1_part")
 display_name = "Braço comum"
 slot = 0
 description = "Um braço. Bate."
+spell = &"bone_throw"
+spell_name = "Osso Arremessado"
+spell_description = "Atira um osso para a frente. Some no primeiro acerto ou parede."

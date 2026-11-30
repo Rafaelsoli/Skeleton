@@ -250,6 +250,28 @@ def sfx():
     toll = mix(bell(110, 3.0, 0.5), at(bell(103.8, 2.4, 0.5) * 0.6, 0.9))
     save("death_sting", mix(drone * swell * 0.4, toll * 0.7), 0.7)
 
+    # --- magias ---
+    d = 0.32   # osso arremessado: whoosh girando + estalo seco
+    whirl = lowpass(bandpass(noise(d), 180, 900), 1100) * (0.6 + 0.4 * np.sin(2 * np.pi * 22 * t(d))) * env(d, 0.01, curve=3)
+    save("spell_bone", mix(whirl, lowpass(noise(0.05), 900) * env(0.05, 0.001, curve=10) * 0.7), 0.5)
+    d = 0.7    # corte espectral: varredura fantasma descendo + coro grave
+    ghost = mix(*[tone(sweep(f, f * 0.6, d), d) * env(d, 0.02, curve=3) * 0.25 for f in (220, 277, 330)])
+    rush = lowpass(bandpass(noise(d), 150, sweep(1600, 300, d)), 1700) * env(d, 0.01, curve=3)
+    save("spell_spectral", mix(ghost, rush * 0.8), 0.6)
+    d = 0.9    # tremor: estrondo grave + pedras
+    boom = tone(sweep(60, 28, d), d) * env(d, 0.004, curve=4)
+    rubble = mix(*[at(lowpass(crackle(0.25, 90, 1600), 1300) * (0.6 - k * 0.1), k * 0.09) for k in range(5)])
+    save("spell_quake", mix(boom, lowpass(noise(d), 300) * env(d, 0.005, curve=5) * 0.8, rubble), 0.75)
+    d = 1.4    # costela nova: estalo + sino grave crescendo
+    toll = mix(bell(147, d, 0.3) * 0.7, at(bell(220, d - 0.2, 0.25) * 0.45, 0.12), at(bell(294, d - 0.3, 0.2) * 0.35, 0.24))
+    swell = tone(sweep(55, 82, d), d) * env(d, 0.25, curve=2) * 0.5
+    save("rib_take", mix(lowpass(crackle(0.12, 140, 2000), 1600) * 0.6, at(toll, 0.03), swell), 0.65)
+    d = 0.5    # batida de coração (vida baixa)
+    beat = lambda: tone(sweep(62, 40, 0.16), 0.16) * env(0.16, 0.004, curve=6)
+    save("heartbeat", mix(beat(), at(beat() * 0.7, 0.2)), 0.6)
+    d = 0.45   # brasa pronta: brilho curto e quente
+    save("ember_ready", mix(bell(392, d, 0.2) * 0.5, lowpass(crackle(d, 40, 1800), 1500) * env(d, 0.01, curve=4) * 0.4), 0.32)
+
 
 # ---------------- música ambiente ----------------
 

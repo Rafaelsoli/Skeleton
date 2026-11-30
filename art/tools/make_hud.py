@@ -187,7 +187,19 @@ def part_icons():
     save(cv, "part_moth.png")
 
 
+def spell_pip():
+    """Losango 5x5 das cargas de magia (a cor vem do jogo via modulate)."""
+    im = Image.new("RGBA", (5, 5), (0, 0, 0, 0))
+    cols = {"o": (20, 16, 24, 255), "W": (240, 236, 226, 255), "L": (200, 196, 190, 255)}
+    for y, row in enumerate(["..o..", ".oWo.", "oWLWo", ".oLo.", "..o.."]):
+        for x, c in enumerate(row):
+            if c in cols:
+                im.putpixel((x, y), cols[c])
+    im.save(os.path.join(OUT, "pip.png"))
+
+
 if __name__ == "__main__":
+    spell_pip()
     part_icons()
     frame(24, 2, 2.6, "frame_bone.png")
     frame(16, 1, 1.6, "frame_slot.png")

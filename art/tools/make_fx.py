@@ -88,8 +88,86 @@ def hit_spark():
     return sheet
 
 
+def spell_fx():
+    """Efeitos das magias: osso girando, corte espectral, tremor e brasa."""
+    # osso arremessado (12x12, 4 ângulos)
+    sheet = Image.new("RGBA", (12 * 4, 12), (0, 0, 0, 0))
+    for f, ang in enumerate([0, 45, 90, 135]):
+        img = Image.new("RGBA", (12, 12), (0, 0, 0, 0))
+        a = math.radians(ang)
+        for t_ in range(-4, 5):
+            x, y = int(round(5.5 + math.cos(a) * t_)), int(round(5.5 + math.sin(a) * t_))
+            img.putpixel((x, y), (238, 230, 212, 255))
+        for end in (-5, 5):
+            x, y = int(round(5.5 + math.cos(a) * end)), int(round(5.5 + math.sin(a) * end))
+            for ox, oy in [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)]:
+                if 0 <= x + ox < 12 and 0 <= y + oy < 12:
+                    img.putpixel((x + ox, y + oy), (238, 230, 212, 255) if (ox, oy) == (0, 0) else (190, 176, 150, 255))
+        sheet.paste(img, (f * 12, 0))
+    sheet.save(os.path.join(OUT, "spell_bone.png"))
+
+    # corte espectral (48x48, 4 quadros tremulando) — meia-lua fantasma violeta
+    size, R, thick = 48, 18, 8
+    cx, cy = 14.0, 24.0
+    sheet = Image.new("RGBA", (size * 4, size), (0, 0, 0, 0))
+    for f in range(4):
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        wob = [0, 1, 0, -1][f]
+        for y in range(size):
+            for x in range(size):
+                dx, dy = x + 0.5 - cx, y + 0.5 - cy
+                r = math.hypot(dx, dy)
+                ang = math.degrees(math.atan2(dy, dx))
+                if abs(ang) > 70:
+                    continue
+                s_ = 1 - abs(ang) / 70
+                th = 1.5 + (thick - 1.5) * s_
+                depth = R + wob - r
+                if depth < -1.5 or depth >= th:
+                    continue
+                if depth < 0:
+                    col, a = (210, 160, 255), 0.35 * s_
+                else:
+                    d = depth / th
+                    col = (255, 240, 255) if d < 0.18 else ((186, 120, 255) if d < 0.55 else (110, 40, 160))
+                    a = (0.35 + 0.65 * s_) * (1 - 0.5 * d)
+                img.putpixel((x, y), col + (q(a * (0.85 + 0.15 * (f % 2))),))
+        # rastro de fumaça atrás
+        rnd = random.Random(f)
+        for _ in range(14):
+            x = rnd.randint(0, 12); y = rnd.randint(12, 36)
+            img.putpixel((x, y), (150, 90, 220, q(rnd.uniform(0.2, 0.5))))
+        sheet.paste(img, (f * size, 0))
+    sheet.save(os.path.join(OUT, "spell_spectral.png"))
+
+    # tremor (32x32, 4 quadros): espinhos de osso brotando do chão + poeira
+    sheet = Image.new("RGBA", (32 * 4, 32), (0, 0, 0, 0))
+    for f, h in enumerate([5, 12, 16, 9]):
+        img = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+        for i, sx in enumerate([6, 13, 19, 25]):
+            hh = max(2, h - (i % 2) * 4)
+            for y in range(32 - hh, 32):
+                w = (y - (32 - hh)) * 0.25
+                for x in range(int(sx - w), int(sx + w) + 1):
+                    if 0 <= x < 32:
+                        img.putpixel((x, y), (238, 230, 212, 255) if x <= sx else (190, 176, 150, 255))
+        rnd = random.Random(f + 9)
+        for _ in range(10 + f * 4):
+            x = rnd.randint(0, 31); y = rnd.randint(32 - h - 6, 31)
+            img.putpixel((x, y), (146, 140, 150, q(0.6)))
+        sheet.paste(img, (f * 32, 0))
+    sheet.save(os.path.join(OUT, "spell_quake.png"))
+
+    # brasa (partícula 3x3)
+    img = Image.new("RGBA", (3, 3), (0, 0, 0, 0))
+    for (x, y), c in {(1, 1): (255, 230, 180, 255), (0, 1): (232, 72, 48, 200), (2, 1): (232, 72, 48, 200), (1, 0): (232, 72, 48, 200), (1, 2): (232, 72, 48, 200)}.items():
+        img.putpixel((x, y), c)
+    img.save(os.path.join(OUT, "ember.png"))
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
+    spell_fx()
     a = slash(48, 22, 6, (255, 252, 240), (238, 230, 212), (176, 162, 136), (255, 250, 235), "slash.png")
     b = slash(64, 30, 9, (255, 242, 255), (184, 112, 255), (120, 28, 72), (210, 160, 255), "slash_scythe.png", seed=3)
     c = hit_spark()

@@ -50,7 +50,8 @@ func toggle(which: int) -> void:
 
 
 func open(which: int) -> void:
-	if Game.is_respawning() or not Game.has_player() or Game.player.is_dead():
+	if Game.is_respawning() or not Game.has_player() or Game.player.is_dead() \
+			or Game.player.state == Player.State.CUTSCENE:
 		return
 	_closing = false
 	visible = true

@@ -7,6 +7,7 @@ signal player_spawned(player: Player)
 signal fragments_changed(value: int)
 signal part_collected(part: BodyPart)
 signal region_discovered(region_name: String)
+signal rib_gained(new_max: int)   ## costela tirada de uma ossada (a HUD faz festa)
 
 const CROSS_SEARCH_DISTANCE := 400.0
 const DEATH_SCREEN_DELAY := 1.1   ## tempo vendo a animação de morte antes do escuro

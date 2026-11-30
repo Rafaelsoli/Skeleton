@@ -56,6 +56,29 @@ var menu: PauseMenu
 var area_title: AreaTitle
 var skull_icon: TextureRect
 var _glow_gradient: Gradient
+var ember_fill: EmberVessel
+var pips: Array[TextureRect] = []
+var _vignette: ColorRect
+var _vignette_mat: ShaderMaterial
+var _low_health := false
+var _vignette_strength := 0.0
+var _heartbeat_t := 0.0
+var _shake := 0.0
+var _gleam_t := 3.0
+var _ember_value := 0
+
+const VIGNETTE_SHADER := """
+shader_type canvas_item;
+uniform float strength = 0.0;
+uniform vec4 tint : source_color = vec4(0.55, 0.05, 0.06, 1.0);
+void fragment() {
+	vec2 uv = UV - 0.5;
+	uv.x *= 1.6;
+	float d = length(uv);
+	float v = smoothstep(0.35, 0.95, d);
+	COLOR = vec4(tint.rgb, v * strength);
+}
+"""
 
 
 func _ready() -> void:
@@ -70,6 +93,7 @@ func _ready() -> void:
 	Game.player_spawned.connect(_bind_player)
 	Game.fragments_changed.connect(_on_fragments_changed)
 	Game.part_collected.connect(_show_toast)
+	Game.rib_gained.connect(_on_rib_gained)
 	_shown_fragments = Game.fragments
 	fragments_label.text = str(Game.fragments)
 	if Game.has_player():
@@ -81,16 +105,25 @@ func _bind_player(p: Player) -> void:
 	p.bones.bone_broken.connect(_on_bone_broken)
 	p.bones.bone_restored.connect(func(_b): _refresh_bones())
 	p.bones.ribs_changed.connect(_refresh_ribs)
-	p.loadout.part_changed.connect(func(_s, _p): _refresh_eyes(); _refresh_inventory())
+	p.loadout.part_changed.connect(func(_s, _p): _refresh_eyes(); _refresh_inventory(); _refresh_ember(p.ember, false))
+	p.ember_changed.connect(func(v, _m): _refresh_ember(v, true))
 	menu.bind(p)
 	_refresh_eyes()
 	_last_ribs = -1
 	_refresh_bones()
 	_refresh_ribs(p.bones.ribs, p.bones.max_ribs)
+	_ember_value = p.ember
+	_refresh_ember(p.ember, false)
+	_intro()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_hud_root.visible = menu == null or not menu.visible
+	# tremidinha da HUD ao levar dano
+	_shake = maxf(_shake - delta * 3.0, 0.0)
+	_hud_root.position = Vector2(randf_range(-1, 1), randf_range(-1, 1)).round() * ceilf(_shake * 3.0) if _shake > 0.0 else Vector2.ZERO
+	_tick_low_health(delta)
+	_tick_gleam(delta)
 
 
 func _input(event: InputEvent) -> void:
@@ -167,6 +200,18 @@ func _build_hud() -> void:
 	vessel.position = Vector2(8, 4)
 	root.add_child(vessel)
 
+	# brasa (energia das magias) em "líquido" dentro do vaso
+	ember_fill = EmberVessel.new()
+	ember_fill.position = Vector2(16, 14)
+	root.add_child(ember_fill)
+
+	# cargas de magia (3 losangos embaixo do vaso)
+	for i in 3:
+		var pip := _icon(preload("res://art/hud/pip.png"))
+		pip.position = Vector2(19 + i * 7, 43)
+		root.add_child(pip)
+		pips.append(pip)
+
 	var skull := _icon(TEX.skull)
 	skull.position = Vector2(20, 19)
 	root.add_child(skull)
@@ -203,8 +248,20 @@ func _build_hud() -> void:
 	fragments_label.position = Vector2(91, 26)
 	root.add_child(fragments_label)
 
+	# vinheta vermelha com 1 costela só (o coração bate)
+	_vignette = ColorRect.new()
+	_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vignette_mat = ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = VIGNETTE_SHADER
+	_vignette_mat.shader = sh
+	_vignette.material = _vignette_mat
+	root.add_child(_vignette)
+	root.move_child(_vignette, 0)
+
 	var hint := _label(7, DIM_COLOR)
-	hint.text = "[Tab] ossos   [M] mapa"
+	hint.text = "[K] magia   [Tab] ossos   [M] mapa"
 	hint.position = Vector2(48, 43)
 	hint.modulate.a = 0.6
 	root.add_child(hint)
@@ -217,6 +274,7 @@ func _refresh_eyes() -> void:
 	var eye := player.eye_color()
 	EyeColor.apply(skull_icon, eye)
 	var c := EyeColor.visible_color(eye)
+	ember_fill.color = c
 	_glow_gradient.set_color(0, Color(c.r, c.g, c.b, 0.55))
 	_glow_gradient.set_color(1, Color(c.r, c.g, c.b, 0.0))
 
@@ -244,7 +302,10 @@ func _refresh_ribs(current: int, maximum: int) -> void:
 				_shatter(r)          # acabou de perder essa
 			elif full and i >= _last_ribs:
 				_pop(r, Color(2, 2, 2))   # acabou de ganhar
+	if _last_ribs >= 0 and current < _last_ribs:
+		_shake = 1.0
 	_last_ribs = current
+	_low_health = current == 1 and maximum > 1
 	_refresh_inventory()
 
 
@@ -274,6 +335,107 @@ func _refresh_inventory() -> void:
 
 func _toggle_inventory() -> void:
 	menu.toggle(0)
+
+
+# ---------- BRASA / MAGIA ----------
+
+func _refresh_ember(value: int, animate: bool) -> void:
+	if player == null:
+		return
+	var can := player.current_spell() != &"" and player.bones.is_intact(BoneHealth.Bone.ARM)
+	var gained := value > _ember_value
+	ember_fill.set_level(float(value) / player.ember_max, animate and gained)
+	ember_fill.modulate.a = 1.0 if can else 0.35
+	var charges := value / player.spell_cost
+	var old_charges := _ember_value / player.spell_cost
+	for i in pips.size():
+		var lit := i < charges and can
+		pips[i].modulate = Color(EyeColor.visible_color(player.eye_color()).lerp(Color.WHITE, 0.35)) if lit else Color(0.35, 0.33, 0.4, 0.8)
+		if animate and lit and i >= old_charges:
+			_pop(pips[i], Color(3, 3, 3))
+	if animate and value < _ember_value:
+		_pop(ember_fill, Color(1.8, 1.8, 1.8))
+	_ember_value = value
+
+
+# ---------- VIDA BAIXA / BRILHOS ----------
+
+func _tick_low_health(delta: float) -> void:
+	var target := 0.0
+	if _low_health and player != null and not player.is_dead():
+		_heartbeat_t -= delta
+		if _heartbeat_t <= 0.0:
+			_heartbeat_t = 1.15
+			Sfx.play(&"heartbeat", -8.0, 0.0)
+			var row := ribs_row.get_children()
+			if not row.is_empty():
+				_pop(row[0], Color(2.2, 0.8, 0.8))
+		# pulsa junto com a batida
+		target = 0.35 + 0.25 * pow(maxf(_heartbeat_t - 0.75, 0.0) / 0.4, 2.0)
+	else:
+		_heartbeat_t = 0.0
+	_vignette_strength = lerpf(_vignette_strength, target, 1.0 - exp(-delta * 8.0))
+	_vignette_mat.set_shader_parameter("strength", _vignette_strength)
+
+
+# De vez em quando um brilho corre pelas costelas cheias
+func _tick_gleam(delta: float) -> void:
+	_gleam_t -= delta
+	if _gleam_t > 0.0 or player == null:
+		return
+	_gleam_t = randf_range(4.5, 7.0)
+	var i := 0
+	for r in ribs_row.get_children():
+		if (r as TextureRect).texture != TEX.rib:
+			break
+		var t := r.create_tween()
+		t.tween_interval(i * 0.06)
+		t.tween_property(r, "modulate", Color(1.7, 1.6, 1.4), 0.08)
+		t.tween_property(r, "modulate", Color.WHITE, 0.25)
+		i += 1
+
+
+# HUD entra montando: vaso cai, costelas aparecem uma a uma
+func _intro() -> void:
+	_hud_root.modulate.a = 0.0
+	var t := _hud_root.create_tween()
+	t.tween_interval(0.15)
+	t.tween_property(_hud_root, "modulate:a", 1.0, 0.35)
+	var k := 0
+	for r in ribs_row.get_children():
+		r.modulate.a = 0.0
+		var rt := r.create_tween()
+		rt.tween_interval(0.3 + k * 0.07)
+		rt.tween_property(r, "modulate:a", 1.0, 0.12)
+		k += 1
+
+
+# Costela nova tirada de uma ossada: festa na HUD
+func _on_rib_gained(_new_max: int) -> void:
+	area_title.show_title("Costela Nova", "Um esqueleto esquecido te emprestou o peito")
+	await get_tree().process_frame
+	var row := ribs_row.get_children()
+	if row.is_empty():
+		return
+	var last: Control = row[row.size() - 1]
+	var halo := _icon(LightTex.radial())
+	halo.custom_minimum_size = Vector2(22, 22)
+	halo.size = halo.custom_minimum_size
+	halo.pivot_offset = halo.size / 2.0
+	halo.top_level = true
+	halo.modulate = Color(1.0, 0.85, 0.55, 0.0)
+	add_child(halo)
+	halo.global_position = last.global_position + last.size / 2.0 - halo.size / 2.0
+	var t := halo.create_tween()
+	t.tween_property(halo, "modulate:a", 0.9, 0.15)
+	t.parallel().tween_property(halo, "scale", Vector2(1.4, 1.4), 0.6)
+	t.tween_property(halo, "modulate:a", 0.0, 0.6)
+	t.tween_callback(halo.queue_free)
+	last.modulate = Color(3, 2.6, 2)
+	last.scale = Vector2(2, 2)
+	var lt := last.create_tween().set_parallel(true)
+	lt.tween_property(last, "modulate", Color.WHITE, 0.9)
+	lt.tween_property(last, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
 
 # ---------- AVISO DE OSSO NOVO ----------

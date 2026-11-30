@@ -290,8 +290,7 @@ func _place_object(ch: String, x: int, y: int, parent: Node, counts: Dictionary)
 		"c":
 			_instance("res://world/candle.tscn", "Vela_%d" % n, ground, parent)
 		"R":
-			var p := _pickup("Costela_%d" % n, center + Vector2(0, -4), parent)
-			p.kind = 1
+			_instance("res://world/rib_corpse.tscn", "Ossada_%d" % n, ground, parent)
 		_:
 			if PARTS.has(ch):
 				var p := _pickup("Osso_%s" % PARTS[ch], center + Vector2(0, -4), parent)

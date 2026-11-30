@@ -23,8 +23,9 @@ func _ready() -> void:
 	modulate.a = 0.0
 
 
-func show_title(title: String) -> void:
+func show_title(title: String, subtitle: String = "Ossuário") -> void:
 	_label.text = title.to_upper()
+	_sub.text = subtitle
 	if _tween:
 		_tween.kill()
 	_tween = create_tween()

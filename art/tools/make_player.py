@@ -6,7 +6,8 @@ Pés terminam na linha 25 (borda inferior em y=26 -> +10 do centro do quadro).
 
 Uso:  python art/tools/make_player.py
 A ordem das linhas precisa bater com ANIMS em player/player.gd
-(idle, run, jump, fall, attack_side, attack_up, attack_down, dash, hurt, death, double_jump, rise, apex, land).
+(idle, run, jump, fall, attack_side, attack_up, attack_down, dash, hurt, death, double_jump, rise,
+cast, kneel, take_rib, apex, land).
 """
 import math
 import os
@@ -46,6 +47,8 @@ def head_rows(eyes="normal"):
         rows = [r.replace("f", "E").replace("e", "E") for r in rows]
     elif eyes == "blink":
         rows = [r.replace("f", "E") for r in rows]
+    elif eyes == "glow":   # magia: brasa acesa
+        rows = [r.replace("f", "W").replace("e", "f") for r in rows]
     return rows
 
 
@@ -103,7 +106,7 @@ def draw_scythe(cv, hx, hy, angle_deg, length=11, flip=False):
 
 def knight(dx=0, dy=0, head_dx=0, head_dy=0, lean=0, flare=0, cloak_h=7,
            legs=((-2, 0), (2, 0)), scarf=(6, 3, 0.6, 0.0), weapon=None,
-           weapon_behind=False, eyes="normal", arm_up=False):
+           weapon_behind=False, eyes="normal", arm_up=False, hand=None, rib=False, chest_glow=False):
     cv = Canvas(FW, FH)
     cx = CX + dx
     neck = 16 + dy
@@ -152,10 +155,22 @@ def knight(dx=0, dy=0, head_dx=0, head_dy=0, lean=0, flare=0, cloak_h=7,
         cv.put(x, neck + 1, "q")
     cv.put(cx + 4, neck + 1, "R")
     cv.put(cx + 4, neck + 2, "q")
+    # brasa no peito (costela nova entrando)
+    if chest_glow:
+        for ox, oy, c in [(0, 0, "W"), (-1, 0, "f"), (1, 0, "f"), (0, -1, "f"), (0, 1, "f"), (-1, 1, "e"), (1, -1, "e")]:
+            cv.put(cx + 1 + ox, neck + 4 + oy, c)
     # crânio
     cv.blit(head_rows(eyes), cx - 6 + head_dx, 4 + dy + head_dy)
     if weapon is not None and not weapon_behind:
         _draw_arm_weapon(cv, cx + 3, neck + 3, weapon)
+    # braço livre (ajoelhar / pegar a costela)
+    if hand is not None:
+        hx, hy = cx + hand[0], neck + hand[1]
+        cv.line(cx + 3, neck + 3, hx, hy, "B")
+        cv.put(hx + 1, hy, "B")
+        if rib:
+            for ox, oy in [(1, -3), (2, -2), (2, -1), (2, 0), (1, 1)]:
+                cv.put(hx + ox + 1, hy + oy, "W")
     cv.outline()
     return cv
 
@@ -338,6 +353,27 @@ def build_anims():
         risen(knight(), 3, 6, 4),
         risen(knight(flare=1, dy=1, legs=((-3, 0), (3, 0))), 0, 7, 3),
         risen(_idle, 0, 8, 1),
+    ]))
+
+    # conjurar magia (linha 14): recua, solta, acompanha, volta
+    ANIMS.append(("cast", [
+        knight(dx=-1, lean=2, head_dy=1, weapon=-150, weapon_behind=True, eyes="glow", scarf=(6, 3, 0.6, 0.0)),
+        knight(dx=2, lean=-4, flare=3, weapon=0, eyes="glow", scarf=(9, -1, 0.8, 1.0)),
+        knight(dx=2, lean=-3, flare=2, weapon=18, eyes="glow", scarf=(8, 0, 0.8, 2.0)),
+        knight(dx=0, lean=-1, flare=1, weapon=55, scarf=(6, 2, 0.6, 3.0)),
+    ]))
+    # ajoelhar ao lado da ossada (linha 15)
+    ANIMS.append(("kneel", [
+        knight(dy=1, head_dy=1, cloak_h=6, lean=1, scarf=(6, 4, 0.4, 0.0)),
+        knight(dy=3, head_dy=1, cloak_h=5, flare=3, legs=None, scarf=(6, 2, 0.4, 0.6)),
+        knight(dy=4, head_dy=1, cloak_h=4, flare=3, legs=None, hand=(7, 8), scarf=(6, 1, 0.4, 1.2)),
+    ]))
+    # puxa a costela, levanta e encaixa no peito (linha 16)
+    ANIMS.append(("take_rib", [
+        knight(dy=4, head_dy=1, cloak_h=4, flare=3, legs=None, hand=(6, 5), rib=True, scarf=(6, 1, 0.4, 1.8)),
+        knight(dy=2, head_dy=0, cloak_h=6, flare=1, hand=(4, 1), rib=True, scarf=(6, 2, 0.5, 2.4)),
+        knight(dy=0, flare=2, chest_glow=True, eyes="glow", scarf=(7, 1, 0.8, 3.0)),
+        knight(dy=0, flare=1, chest_glow=True, scarf=(6, 3, 0.6, 3.6)),
     ]))
 
     # ápice do pulo (flutua um instante) e aterrissagem (amortece)

@@ -207,8 +207,42 @@ def platform():
     save(cv, "platform.png")
 
 
+def rib_corpse():
+    """Ossada de outro esqueleto caída no chão (48x24). Quadro 2: sem a costela que você tirou."""
+    from pixel import rotate_rows
+    sheet = Image.new("RGBA", (48 * 2, 24), (0, 0, 0, 0))
+    for f in range(2):
+        cv = Canvas(48, 24)
+        for x in range(8, 42):   # trapo do manto embaixo
+            cv.put(x, 22, "c"); cv.put(x, 21, "C" if x % 5 else "c")
+        for x in range(15, 39):  # coluna deitada
+            cv.put(x, 20, "b" if x % 3 == 0 else "B")
+        import math
+        for i, rx in enumerate(range(17, 37, 4)):   # caixa torácica: arcos altos saindo da coluna
+            hgt = 10 - abs(i - 2) * 1.5
+            if f == 1 and i == 2:
+                for k in range(3):
+                    cv.put(rx, 19 - k, "d")
+                cv.put(rx + 1, 16, "d")             # toco quebrado
+                continue
+            for k in range(13):
+                a = math.pi * k / 12
+                x = rx + 1.6 - math.cos(a) * 1.6
+                y = 20 - math.sin(a) * hgt
+                cv.put(x, y, "B" if k < 8 else "b")
+        cv.line(38, 21, 45, 19, "B"); cv.put(46, 19, "b")       # perna
+        cv.line(17, 21, 11, 22, "b")                              # braço
+        rows = [r.replace("e", "E").replace("f", "E") for r in head_rows()]
+        rr = rotate_rows(rows, -18)
+        last = max(i for i, r in enumerate(rr) if r.strip("."))
+        cv.blit(rr, 0, 22 - last)
+        cv.outline()
+        sheet.paste(cv.image(), (f * 48, 0))
+    sheet.save(os.path.join(OUT, "rib_corpse.png"))
+
+
 if __name__ == "__main__":
-    bone_wings(); dust(); platform()
+    bone_wings(); dust(); platform(); rib_corpse()
     os.makedirs(OUT, exist_ok=True)
     grave(); death_cross(); spikes(); dummy(); shard(); chip()
     # prévia ampliada

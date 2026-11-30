@@ -18,6 +18,12 @@ extends Resource
 @export var sprite_sheet: Texture2D    ## troca o visual do esqueleto (ex.: carregando a foice)
 @export var slash_texture: Texture2D   ## troca o efeito do golpe (4 quadros lado a lado)
 
+@export_group("Magia")
+## Magia do braço (gasta brasa, tecla K): &"bone_throw", &"quake", &"spectral" ou vazio.
+@export var spell: StringName = &""
+@export var spell_name := ""
+@export_multiline var spell_description := ""
+
 @export_group("Coluna")
 @export var jump_mult := 1.0
 @export var speed_mult := 1.0

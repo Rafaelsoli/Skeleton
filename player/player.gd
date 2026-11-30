@@ -14,6 +14,7 @@ extends CharacterBody2D
 ## então dá para andar, pular e dar dash (que cancela o golpe) enquanto ataca.
 
 signal died
+signal ember_changed(value: int, maximum: int)   ## brasa (energia das magias)
 
 @export_group("Movimento")
 @export var speed := 160.0
@@ -21,11 +22,11 @@ signal died
 @export var friction := 1700.0
 
 @export_group("Pulo")
-@export var jump_velocity := -470.0
-@export var gravity := 1500.0
-@export var fall_gravity_mult := 1.7
-@export var max_fall_speed := 650.0
-@export var jump_cut := 0.45
+@export var jump_velocity := -540.0
+@export var gravity := 2000.0
+@export var fall_gravity_mult := 1.85
+@export var max_fall_speed := 720.0
+@export var jump_cut := 0.4
 @export var coyote_time := 0.1
 @export var jump_buffer_time := 0.12
 @export var double_jump_mult := 0.9         ## força do pulo no ar (Vértebras de Mariposa)
@@ -46,7 +47,7 @@ signal died
 @export var hitbox_offset := 22.0           ## distância do centro do corpo até o golpe
 @export var hitbox_size := Vector2(28, 28)
 @export var recoil_speed := 140.0           ## empurrão para trás ao acertar de lado
-@export var pogo_velocity := -420.0         ## impulso ao acertar para baixo
+@export var pogo_velocity := -480.0         ## impulso ao acertar para baixo
 
 @export_group("Visual")
 @export var sprite_sheet: Texture2D = preload("res://art/player_sheet.png")
@@ -54,12 +55,20 @@ signal died
 @export var dash_ghost_interval := 0.035    ## rastro do dash (0 = desliga)
 @export var squash_amount := 0.22           ## "amassa" ao cair (0 = desliga)
 
+@export_group("Magia")
+@export var ember_max := 99                 ## brasa máxima (3 cargas)
+@export var ember_per_hit := 11             ## brasa ganha por golpe que acerta
+@export var spell_cost := 33
+@export var spell_cooldown := 0.35
+@export var cast_time := 0.28               ## pose de conjurar (anda devagar enquanto isso)
+@export var slam_speed := 620.0             ## Tremor no ar: velocidade da queda
+
 @export_group("Vitalidade")
 @export var starting_ribs := 2              ## costelas iniciais (absorvem golpes)
 
 @export_group("Dano")
 @export var hurt_time := 0.25
-@export var knockback := Vector2(220.0, -240.0)
+@export var knockback := Vector2(220.0, -270.0)
 @export var invincible_time := 1.0
 
 @export_group("Penalidades de ossos quebrados")
@@ -69,7 +78,7 @@ signal died
 @export var spine_broken_speed_mult := 0.85
 ## coluna quebrada também desativa o dash
 
-enum State { NORMAL, DASH, HURT, SPAWN, DEAD }
+enum State { NORMAL, DASH, HURT, SPAWN, DEAD, SLAM, CUTSCENE }
 
 # Sprite sheet: quadros de 32x32, uma animação por linha (gerada por art/tools/make_player.py).
 # [nome, linha, quantidade de quadros, fps, repete?]
@@ -93,8 +102,11 @@ const ANIMS := [
 	[&"death", 9, 6, 9.0, false],
 	[&"double_jump", 10, 6, 20.0, false],
 	[&"rise", 11, 8, 9.0, false],
-	[&"apex", 12, 2, 8.0, false],
-	[&"land", 13, 2, 14.0, false],
+	[&"cast", 12, 4, 16.0, false],
+	[&"kneel", 13, 3, 8.0, false],
+	[&"take_rib", 14, 4, 6.0, false],
+	[&"apex", 15, 2, 8.0, false],
+	[&"land", 16, 2, 14.0, false],
 ]
 
 var state: State = State.NORMAL
@@ -117,6 +129,9 @@ var hurt_timer := 0.0
 var invincible_timer := 0.0
 var ghost_timer := 0.0
 var land_timer := 0.0     # > 0: segurando a pose de aterrissagem
+var ember := 0
+var spell_cd := 0.0
+var cast_timer := 0.0
 
 var bones := BoneHealth.new()
 var loadout := BodyLoadout.new()
@@ -171,7 +186,8 @@ func _physics_process(delta: float) -> void:
 		State.NORMAL: _state_normal(delta)
 		State.DASH: _state_dash(delta)
 		State.HURT: _state_hurt(delta)
-		State.SPAWN, State.DEAD: _state_passive(delta)
+		State.SPAWN, State.DEAD, State.CUTSCENE: _state_passive(delta)
+		State.SLAM: _state_slam(delta)
 
 	var fall_speed := velocity.y
 	var was_on_floor := is_on_floor()
@@ -198,13 +214,18 @@ func is_attacking() -> bool:
 # ---------- ESTADOS ----------
 
 func _state_normal(delta: float) -> void:
-	_handle_horizontal(delta, attack_move_mult if is_attacking() else 1.0)
+	var move_mult := attack_move_mult if is_attacking() else 1.0
+	if cast_timer > 0.0:
+		move_mult = 0.35
+	_handle_horizontal(delta, move_mult)
 	_handle_gravity(delta)
 	_handle_jump(delta)
 
 	if Input.is_action_just_pressed("dash") and _can_dash():
 		_start_dash()
-	elif attack_buffer > 0.0 and attack_cd <= 0.0:
+	elif Input.is_action_just_pressed("spell") and can_cast():
+		_cast_spell()
+	elif attack_buffer > 0.0 and attack_cd <= 0.0 and cast_timer <= 0.0:
 		_start_attack()
 
 	if Input.is_action_just_pressed("interact"):
@@ -242,6 +263,8 @@ func _state_passive(delta: float) -> void:
 
 func _tick_timers(delta: float) -> void:
 	dash_cd = maxf(dash_cd - delta, 0.0)
+	spell_cd = maxf(spell_cd - delta, 0.0)
+	cast_timer = maxf(cast_timer - delta, 0.0)
 	land_timer = maxf(land_timer - delta, 0.0)
 	attack_cd = maxf(attack_cd - delta, 0.0)
 	attack_buffer = maxf(attack_buffer - delta, 0.0)
@@ -470,7 +493,7 @@ func _on_animation_finished() -> void:
 # ---------- DANO ----------
 
 func _is_invulnerable() -> bool:
-	return state in [State.DASH, State.SPAWN, State.DEAD] or invincible_timer > 0.0
+	return state in [State.DASH, State.SPAWN, State.DEAD, State.SLAM, State.CUTSCENE] or invincible_timer > 0.0
 
 
 func _on_hurt(hitbox: Hitbox) -> void:
@@ -518,6 +541,7 @@ func _on_attack_landed(target: Hurtbox, damaged: bool) -> void:
 		camera.shake(2.0, 0.1)
 		_spawn_hit_spark(target)
 		_count_heal_hit()
+		add_ember(ember_per_hit)   # só o golpe do braço enche a brasa (magias não)
 		Sfx.play(&"hit", 0.0, 0.1)
 
 	# pogo: golpe para baixo em qualquer coisa "pogável" (inimigo, boneco, espinho...)
@@ -596,6 +620,216 @@ func _double_jump() -> void:
 		sprite.frame = 0
 	_spawn_wings()
 	Sfx.play(&"double_jump", -2.0)
+
+
+# ---------- MAGIA (brasa) ----------
+
+func add_ember(amount: int) -> void:
+	var before := ember
+	ember = clampi(ember + amount, 0, ember_max)
+	if ember != before:
+		ember_changed.emit(ember, ember_max)
+		if ember / spell_cost > before / spell_cost:
+			Sfx.play(&"ember_ready", -6.0, 0.0)
+
+
+func current_spell() -> StringName:
+	return loadout.get_part(BoneHealth.Bone.ARM).spell
+
+
+func can_cast() -> bool:
+	return ember >= spell_cost and spell_cd <= 0.0 and current_spell() != &"" \
+		and bones.is_intact(BoneHealth.Bone.ARM)
+
+
+func _spell_damage(base: int) -> int:
+	return base + int(loadout.bonus(&"damage_bonus", bones))
+
+
+func _cast_spell() -> void:
+	var spell := current_spell()
+	add_ember(-spell_cost)
+	spell_cd = spell_cooldown
+	_cancel_attack()
+	attack_buffer = 0.0
+	if spell == &"quake" and not is_on_floor():
+		# Tremor no ar: despenca e solta as ondas ao tocar o chão
+		state = State.SLAM
+		velocity = Vector2(0, slam_speed)
+		Sfx.play(&"dash", -4.0, 0.0, 0.7)
+		return
+	cast_timer = cast_time
+	var length := sprite.sprite_frames.get_frame_count(&"cast") / sprite.sprite_frames.get_animation_speed(&"cast")
+	sprite.play(&"cast")
+	sprite.frame = 0
+	sprite.speed_scale = length / cast_time
+	velocity.x -= facing * 70.0    # recuo
+	if not is_on_floor():
+		velocity.y = minf(velocity.y, -60.0)   # paradinha no ar ao conjurar
+	await get_tree().create_timer(cast_time * 0.3, false).timeout   # sai no quadro de "soltar"
+	if state == State.DEAD:
+		return
+	match spell:
+		&"bone_throw": _spawn_bone_throw()
+		&"spectral": _spawn_spectral()
+		&"quake": _spawn_quake()
+
+
+func _state_slam(delta: float) -> void:
+	velocity = Vector2(0, slam_speed)
+	if is_on_floor():
+		state = State.NORMAL
+		_spawn_quake()
+
+
+func _spawn_projectile(p: SpellProjectile, offset: Vector2) -> void:
+	p.direction = facing
+	var parent := get_parent() as Node2D
+	p.position = parent.to_local(global_position + Vector2(offset.x * facing, offset.y))
+	parent.add_child(p)
+
+
+func _spawn_bone_throw() -> void:
+	var p := SpellProjectile.new()
+	p.texture = preload("res://art/fx/spell_bone.png")
+	p.speed = 340.0
+	p.max_range = 230.0
+	p.damage = _spell_damage(2)
+	p.spin = 18.0
+	p.hit_size = Vector2(10, 10)
+	_spawn_projectile(p, Vector2(12, -2))
+	Sfx.play(&"spell_bone", -2.0)
+	camera.shake(1.5, 0.1)
+
+
+func _spawn_spectral() -> void:
+	var p := SpellProjectile.new()
+	p.texture = preload("res://art/fx/spell_spectral.png")
+	p.speed = 300.0
+	p.max_range = 330.0
+	p.damage = _spell_damage(3)
+	p.pierce = true
+	p.stops_on_walls = false
+	p.hit_size = Vector2(16, 36)
+	p.frame_rate = 12.0
+	p.trail_color = Color(0.75, 0.5, 1.0, 0.7)
+	_spawn_projectile(p, Vector2(16, -2))
+	Sfx.play(&"spell_spectral", 0.0)
+	camera.shake(2.5, 0.15)
+	HitStop.stop(0.04, 0.2)
+
+
+func _spawn_quake() -> void:
+	var parent := get_parent() as Node2D
+	for dir in [-1.0, 1.0]:
+		var w := Shockwave.new()
+		w.direction = dir
+		w.damage = _spell_damage(3)
+		w.position = parent.to_local(global_position + Vector2(dir * 10, FEET_Y))
+		parent.add_child(w)
+	_spawn_dust(14)
+	_squash(1.3, 0.75, 0.25)
+	Sfx.play(&"spell_quake", 0.0, 0.0)
+	camera.shake(6.0, 0.3)
+	HitStop.stop(0.07, 0.15)
+
+
+# ---------- COSTELA DA OSSADA (cena) ----------
+
+## Anda até a ossada, ajoelha, quebra uma costela dela e encaixa no próprio peito.
+func take_rib_from(corpse: Node2D) -> void:
+	if state != State.NORMAL:
+		return
+	state = State.CUTSCENE
+	_cancel_attack()
+	cast_timer = 0.0
+	var side := -1.0 if global_position.x < corpse.global_position.x else 1.0
+	var stand_x: float = corpse.global_position.x + side * 18.0
+	# caminha até o lado da ossada
+	var guard := 0
+	while absf(global_position.x - stand_x) > 2.0 and guard < 240:
+		var dir := signf(stand_x - global_position.x)
+		_set_facing(int(dir))
+		velocity.x = dir * 70.0
+		_play(&"run")
+		sprite.speed_scale = 0.6
+		await get_tree().physics_frame
+		guard += 1
+	velocity.x = 0.0
+	_set_facing(int(-side))
+	await get_tree().create_timer(0.25).timeout
+	# ajoelha
+	sprite.speed_scale = 1.0
+	sprite.play(&"kneel")
+	await sprite.animation_finished
+	await get_tree().create_timer(0.2).timeout
+	# quebra a costela
+	corpse.break_rib()
+	Sfx.play(&"bone_break", -2.0, 0.0, 0.85)
+	camera.shake(2.0, 0.12)
+	HitStop.stop(0.06, 0.1)
+	sprite.play(&"take_rib")
+	sprite.pause()
+	sprite.frame = 0
+	await get_tree().create_timer(0.45).timeout
+	# a costela sai brilhando da mão, sobe e entra no peito
+	sprite.frame = 1
+	var rib := Sprite2D.new()
+	rib.texture = preload("res://art/hud/rib.png")
+	rib.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	rib.z_index = 4
+	rib.modulate = Color(1.6, 1.5, 1.3)
+	_spawn_fx(rib, global_position + Vector2(facing * 8, 2))
+	var glow := Sprite2D.new()
+	glow.texture = LightTex.radial()
+	glow.scale = Vector2(0.3, 0.3)
+	glow.modulate = Color(EyeColor.visible_color(eye_color()), 0.7)
+	rib.add_child(glow)
+	glow.show_behind_parent = true
+	var t := rib.create_tween()
+	t.tween_property(rib, "position:y", rib.position.y - 16.0, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(rib, "rotation", TAU, 0.6)
+	await t.finished
+	await get_tree().create_timer(0.15).timeout
+	var chest := (get_parent() as Node2D).to_local(global_position + Vector2(1, 2))
+	t = rib.create_tween()
+	t.tween_property(rib, "position", chest, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.parallel().tween_property(rib, "scale", Vector2(0.4, 0.4), 0.22)
+	await t.finished
+	rib.queue_free()
+	# encaixou!
+	sprite.frame = 2
+	visual.modulate = Color(2.2, 2.0, 1.8)
+	create_tween().tween_property(visual, "modulate", Color.WHITE, 0.5)
+	_rib_burst()
+	Sfx.play(&"rib_take", 0.0, 0.0)
+	camera.shake(3.0, 0.2)
+	HitStop.stop(0.12, 0.05)
+	add_rib_upgrade()
+	Game.rib_gained.emit(bones.max_ribs)
+	await get_tree().create_timer(0.5).timeout
+	sprite.frame = 3
+	await get_tree().create_timer(0.6).timeout
+	sprite.speed_scale = 1.0
+	state = State.NORMAL
+
+
+func _rib_burst() -> void:
+	var p := CPUParticles2D.new()
+	p.texture = preload("res://art/fx/ember.png")
+	p.one_shot = true
+	p.amount = 24
+	p.lifetime = 0.8
+	p.explosiveness = 1.0
+	p.spread = 180.0
+	p.initial_velocity_min = 30.0
+	p.initial_velocity_max = 90.0
+	p.gravity = Vector2(0, -30)
+	p.color = EyeColor.visible_color(eye_color()).lerp(Color.WHITE, 0.3)
+	p.z_index = 4
+	_spawn_fx(p, global_position + Vector2(0, 2))
+	p.emitting = true
+	p.finished.connect(p.queue_free)
 
 
 # ---------- GAME FEEL: PESO ----------
@@ -749,15 +983,17 @@ func _play_attack_anim(duration: float) -> void:
 
 func _update_animation(delta: float) -> void:
 	match state:
-		State.DEAD, State.SPAWN:
-			return  # morte / renascer tocam até o fim
+		State.DEAD, State.SPAWN, State.CUTSCENE:
+			return  # morte / renascer / cenas tocam a própria animação
+		State.SLAM:
+			_play(&"attack_down")
 		State.HURT:
 			_play(&"hurt")
 		State.DASH:
 			_spawn_dash_ghost(delta)   # a animação foi iniciada em _start_dash
 		State.NORMAL:
-			if is_attacking():
-				return  # já foi iniciada em _start_attack
+			if is_attacking() or cast_timer > 0.0:
+				return  # golpe/magia já tocam a própria animação
 			if is_on_floor():
 				var running := absf(velocity.x) > 15.0
 				if land_timer > 0.0 and not running:

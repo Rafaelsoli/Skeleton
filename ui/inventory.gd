@@ -306,6 +306,8 @@ func _show_detail(part: BodyPart) -> void:
 	var lines := PackedStringArray()
 	for b in part.describe().split(", "):
 		lines.append(b if b == "sem bônus" else "+ " + b)
+	if part.spell != &"":
+		lines.append("Magia [K]: %s — %s" % [part.spell_name, part.spell_description])
 	_detail_bonus.text = "\n".join(lines)
 	_detail_desc.text = part.description
 	if broken:

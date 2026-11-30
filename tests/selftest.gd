@@ -104,15 +104,15 @@ func _run() -> void:
 	p.global_position = Vector2(300, 20)
 	p.velocity = Vector2.ZERO
 	await _wait(0.3)
-	await _press("jump", 0.05)
-	await _wait(0.25)
+	await _press("jump", 0.2)   # segura o pulo (pulo curto pousa rápido com a gravidade nova)
+	await _wait(0.05)
 	await _press("jump", 0.05)
 	_check(p.velocity.y > -200.0, "sem a coluna certa não tem pulo duplo (vy=%.0f)" % p.velocity.y)
 	await _wait(1.0)
 	var spine_old := p.loadout.equip(load("res://player/parts/vertebras_mariposa.tres"))
 	await _wait(0.1)
-	await _press("jump", 0.05)
-	await _wait(0.25)
+	await _press("jump", 0.2)
+	await _wait(0.05)
 	await _press("jump", 0.05)
 	_check(p.velocity.y < -300.0 and p.air_jumps_left == 0, "pulo duplo (vy=%.0f)" % p.velocity.y)
 	_check(p.sprite.animation == &"double_jump", "animação do pulo duplo")
@@ -183,6 +183,73 @@ func _run() -> void:
 	hud.inventory.equip_part(load("res://player/parts/braco_comum.tres"))
 	_check((p.sprite.sprite_frames.get_frame_texture(&"idle", 0) as AtlasTexture).atlas == p.sprite_sheet, "voltar ao braço comum volta o visual")
 	p.bones.restore_all()
+
+	# magias: golpe enche a brasa; K gasta 33 e solta a magia do braço
+	_check(p.ember > 0, "acertos enchem a brasa (%d)" % p.ember)
+	p.add_ember(-p.ember)
+	await _press("spell")
+	_check(p.cast_timer <= 0.0 and p.ember == 0, "sem brasa não conjura")
+	p.add_ember(99)
+	# boneco novo e resistente (o da arena já quebrou com a foice)
+	var dummy3: Node2D = load("res://props/training_dummy.tscn").instantiate()
+	dummy3.position = Vector2(260, 30)
+	get_tree().current_scene.add_child(dummy3)
+	dummy3.hp = 999
+	dummy2 = dummy3
+	p.global_position = dummy2.global_position + Vector2(-80, -10)
+	p.velocity = Vector2.ZERO
+	p._set_facing(1)
+	await _wait(0.4)
+	var hp_a: int = dummy2.hp
+	await _press("spell")
+	_check(p.ember == 66, "magia gasta 33 de brasa (%d)" % p.ember)
+	_check(p.sprite.animation == &"cast", "animação de conjurar")
+	await _wait(0.6)
+	_check(dummy2.hp < hp_a, "osso arremessado acerta de longe (%d -> %d)" % [hp_a, dummy2.hp])
+	hud.inventory.equip_part(foice)
+	await _wait(0.5)
+	p.global_position = dummy2.global_position + Vector2(-150, -10)
+	p.velocity = Vector2.ZERO
+	p._set_facing(1)
+	await _wait(0.4)
+	var hp_b: int = dummy2.hp
+	await _press("spell")
+	await _wait(0.8)
+	_check(dummy2.hp < hp_b, "corte espectral da foice acerta bem longe (%d -> %d)" % [hp_b, dummy2.hp])
+	hud.inventory.equip_part(load("res://player/parts/femur_pesado.tres"))
+	await _wait(0.5)
+	p.global_position = dummy2.global_position + Vector2(-60, -10)
+	p.velocity = Vector2.ZERO
+	await _wait(0.4)
+	var hp_c: int = dummy2.hp
+	await _press("spell")
+	await _wait(0.6)
+	_check(dummy2.hp < hp_c, "tremor do fêmur corre pelo chão (%d -> %d)" % [hp_c, dummy2.hp])
+	hud.inventory.equip_part(load("res://player/parts/braco_comum.tres"))
+	p.bones.restore_all()
+	dummy3.queue_free()
+	await _wait(0.5)
+
+	# ossada: E -> ajoelha, arranca a costela, +1 costela máxima
+	var corpse: RibCorpse = load("res://world/rib_corpse.tscn").instantiate()
+	corpse.pickup_id = "teste_ossada"
+	corpse.position = Vector2(p.global_position.x + 40, 30)
+	get_tree().current_scene.add_child(corpse)
+	p.global_position.x = corpse.position.x - 10
+	p.velocity = Vector2.ZERO
+	await _wait(0.3)
+	var max_r := p.bones.max_ribs
+	await _press("interact")
+	await _wait(0.2)
+	_check(p.state == Player.State.CUTSCENE, "interagir com a ossada inicia a cena")
+	await _wait(6.0)
+	_check(p.state == Player.State.NORMAL, "cena da costela termina")
+	_check(p.bones.max_ribs == max_r + 1, "ganhou uma costela da ossada (%d -> %d)" % [max_r, p.bones.max_ribs])
+	_check(corpse.taken and Game.pickups.has("teste_ossada"), "ossada fica sem a costela (persistente)")
+	_check(corpse.sprite.frame == 1, "sprite da ossada sem a costela")
+	await _press("interact")
+	await _wait(0.2)
+	_check(p.state == Player.State.NORMAL, "ossada vazia não repete a cena")
 
 	# espinhos machucam
 	var spikes := get_tree().current_scene.get_node("Spikes")

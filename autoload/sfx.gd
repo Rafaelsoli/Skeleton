@@ -15,6 +15,8 @@ const SOUNDS := {
 	&"pickup": 1, &"pickup_legendary": 1, &"fragment": 2,
 	&"cross_hit": 1, &"cross_break": 1, &"dummy_break": 1,
 	&"ui_move": 1, &"ui_equip": 1, &"ui_open": 1, &"ui_close": 1, &"death_sting": 1,
+	&"spell_bone": 1, &"spell_spectral": 1, &"spell_quake": 1, &"rib_take": 1,
+	&"heartbeat": 1, &"ember_ready": 1,
 }
 const VOICES := 16
 const MUSIC_DB := -9.0
