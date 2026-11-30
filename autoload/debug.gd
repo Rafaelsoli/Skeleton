@@ -1,7 +1,7 @@
 extends Node
 ## Autoload "Debug": atalhos de teste, só em builds de debug (somem no jogo exportado).
 ##   R  restaura ossos e costelas
-##   J  mata o esqueleto (testar a morte e a cruz)  [K é a magia]
+##   F8 mata o esqueleto (testar a morte e a cruz)
 ##   F  +10 fragmentos
 ## Linha de comando (godot --headless --path . -- <opção>):
 ##   --selftest     teste geral na arena (tests/test_arena.tscn)
@@ -28,7 +28,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	match event.keycode:
 		KEY_R:
 			Game.player.bones.restore_all()
-		KEY_J:
+		KEY_F8:
 			Game.player.bones.kill()
 		KEY_F:
 			Game.add_fragments(10)
